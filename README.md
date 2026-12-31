@@ -200,6 +200,7 @@ Esses resultados não significam compatibilidade total com o catálogo de GBA. A
 | v0.6 | Captura/reprodução de áudio e inspeção de amostras | Planejado |
 | v0.7 | Proveniência: rastrear ROM → RAM → VRAM → pixel | Planejado |
 | v0.8 | RetroTrace temporal: snapshots e replay determinístico | Planejado |
+| v0.9 | RetroMod: criar, testar e compartilhar mods para GBA (sprites, paletas, dados e patches de ROM) | Planejado |
 | Futuro | RetroRecompiler para blocos ARM/THUMB e RetroNetplay experimental | Planejado |
 
 A prioridade é aprender, preservar a arquitetura e aumentar a precisão com testes. Leia o [roadmap completo](docs/roadmap.md) para os critérios de aceitação e decisões de cada módulo.
