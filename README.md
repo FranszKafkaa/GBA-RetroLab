@@ -169,6 +169,8 @@ flowchart TD
 
 O core não depende da interface, do futuro recompilador ou do netplay. A interface usa eventos do barramento e consultas de inspeção para apresentar o estado da máquina.
 
+Os headers públicos ficam em [`include/retrolab/`](include/retrolab/); os headers privados em [`src/internal/`](src/internal/), separados das implementações `.cpp` em `src/`.
+
 | Área | Arquivos de entrada |
 | --- | --- |
 | Decodificação e interpretador ARM/THUMB | [instruction.cpp](src/instruction.cpp), [cpu.cpp](src/cpu.cpp) |

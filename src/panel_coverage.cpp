@@ -1,5 +1,5 @@
-#include "panel.hpp"
-#include "panel_paint.hpp"
+#include "internal/panel.hpp"
+#include "internal/panel_paint.hpp"
 #include <algorithm>
 
 namespace retro {

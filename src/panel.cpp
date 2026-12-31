@@ -1,9 +1,9 @@
-#include "panel.hpp"
-#include "studio_keys.hpp"
+#include "internal/panel.hpp"
+#include "internal/studio_keys.hpp"
 #include <algorithm>
 #include <charconv>
 
-#include "panel_paint.hpp"
+#include "internal/panel_paint.hpp"
 
 namespace retro {
 using namespace panel_paint;

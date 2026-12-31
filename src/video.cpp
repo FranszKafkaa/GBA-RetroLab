@@ -1,5 +1,5 @@
 #include "retrolab/video.hpp"
-#include "video_detail.hpp"
+#include "internal/video_detail.hpp"
 #include <algorithm>
 #include <stdexcept>
 

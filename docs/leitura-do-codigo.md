@@ -5,6 +5,17 @@ um processador (`Cpu`) e um barramento (`Bus`). O barramento também avança o
 relógio dos periféricos. A interface do Studio observa esses componentes, mas
 eles não precisam da interface para rodar.
 
+## Organização de diretórios
+
+- [`include/retrolab/`](../include/retrolab/): interfaces públicas do core,
+  vídeo, debugger e descoberta.
+- [`src/`](../src/): implementações C++ (`.cpp`).
+- [`src/internal/`](../src/internal/): headers privados da implementação,
+  incluindo os detalhes de renderização, descoberta e painéis SDL3.
+- [`tests/`](../tests/): testes originais e replay opcional.
+
+Os headers internos não fazem parte da interface pública do core.
+
 ## Siga uma instrução
 
 1. Em [`src/main.cpp`](../src/main.cpp), siga `run_cpu()`: ele carrega o
@@ -42,7 +53,7 @@ VBlank. O Studio desenha o quadro publicado, não um quadro pela metade.
 ## Siga o depurador e a localização do jogador
 
 - [`studio.cpp`](../src/studio.cpp): laço SDL, eventos e avanço da máquina.
-  [`studio_keys.hpp`](../src/studio_keys.hpp) concentra **D** (RAM), **H**
+  [`studio_keys.hpp`](../src/internal/studio_keys.hpp) concentra **D** (RAM), **H**
   (trace), **E** (instrução) e **K** (PNG). F1–F12 continuam sem atribuição.
 - [`panel.cpp`](../src/panel.cpp): coordena a composição do painel, interações,
   comandos e reset de seleção ao trocar de ROM.
@@ -57,7 +68,8 @@ VBlank. O Studio desenha o quadro publicado, não um quadro pela metade.
   Um teste muda a RAM **da cópia**, nunca da partida. Se mover um eixo também
   deslocar o outro além da tolerância, não conta como coordenada independente.
   Há um limite normal de 24 tentativas e um limite auxiliar de 12 para os
-  formatos fracionários alternativos.
+  formatos fracionários alternativos, além de 12 tentativas para endereços
+  observados somente nos inputs adicionais (v0.5.3).
 - [`discovery_session.cpp`](../src/discovery_session.cpp): agenda testes em
   segundo plano e mantém pistas por ROM. Uma pista antiga não aparece como
   descoberta confirmada sem uma nova verificação. Não há tabela fixa por jogo.

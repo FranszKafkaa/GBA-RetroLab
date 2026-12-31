@@ -1,5 +1,5 @@
-#include "panel.hpp"
-#include "studio_keys.hpp"
+#include "internal/panel.hpp"
+#include "internal/studio_keys.hpp"
 #include <SDL3/SDL.h>
 #include <algorithm>
 #include <filesystem>

@@ -1,5 +1,5 @@
 #include "retrolab/discovery.hpp"
-#include "discovery_detail.hpp"
+#include "internal/discovery_detail.hpp"
 #include <algorithm>
 #include <chrono>
 #include <fstream>
