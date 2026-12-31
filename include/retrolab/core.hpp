@@ -136,8 +136,13 @@ class Bus {
     uint64_t dropped_direct_sound_events_{};
     bool pcm_capture_{};
     std::vector<PcmFrame> pcm_frames_;
-    uint64_t next_pcm_cycle_{}, dropped_pcm_frames_{};
-    void mix_pcm_frame();
+    uint64_t next_pwm_cycle_{}, previous_pwm_cycle_{}, dropped_pcm_frames_{};
+    int32_t pwm_sum_left_{}, pwm_sum_right_{};
+    unsigned pwm_weight_{};
+    uint16_t sound_bias() const { return sound_regs_[(0x88 - 0x60) / 2]; }
+    unsigned pwm_period() const { return PcmFrame::cycles_per_frame >> (sound_bias() >> 14); }
+    void schedule_pwm();
+    void clock_pwm(uint64_t cycle);
     void clock_fifo(unsigned timer, unsigned overflows, uint64_t cycle);
     void run_dma(int channel, uint32_t pc, uint64_t instruction);
     std::array<Timer, 4> timers_{};

@@ -188,7 +188,7 @@ void mixer_routing_and_timing() {
     CHECK(pcm(bus) == pcm(fine));
     CHECK(bus.pcm_frames().size() == 4);
     for (const auto& frame : bus.pcm_frames()) {
-        CHECK(frame.left == -16384 && frame.right == 8128);
+        CHECK(frame.left == -16384 && frame.right == 8064);
     }
     bus.clear_pcm_frames();
     // Route both at full gain to both sides; A=-128 and B=127 -> -128.
@@ -230,6 +230,57 @@ void mixer_fifo_at_sampling_edge() {
     bus.clear_pcm_frames();
     CHECK(bus.dropped_pcm_frames() == 0 && bus.pcm_frames().empty());
 }
+// All native PWM instants contribute to the fixed-rate output, rather
+// than ignoring the faster DAC modes selected by games.
+void pwm_modes_and_bias() {
+    for (unsigned mode = 1; mode < 4; ++mode) {
+        Bus bus({0, 0, 0, 0});
+        write(bus, 0x84, 0x80);
+        write(bus, 0x82, 0x0304);
+        write(bus, 0x88, 0x0200 | (mode << 14));
+        // Eight original samples, all representable even at 6-bit PWM.
+        write(bus, 0xa0, 0x20181008, 4);
+        write(bus, 0xa0, 0x40383028, 4);
+        bus.advance(511 - bus.cycles() % 512);
+        start_timer(bus, 0, 65536 - (512 >> mode));
+        bus.set_pcm_capture(true);
+        Bus fine = bus;
+        bus.advance(512);
+        for (unsigned n = 0; n < 512; ++n)
+            fine.advance(1);
+        CHECK(pcm(bus) == pcm(fine));
+        CHECK(bus.pcm_frames().size() == 1);
+        int samples = 1 << mode;
+        int16_t expected = int16_t(8 * (samples + 1) / 2 * 128);
+        CHECK(bus.pcm_frames().front() == (PcmFrame{expected, expected}));
+    }
+    Bus transition({0, 0, 0, 0});
+    write(transition, 0x84, 0x80);
+    write(transition, 0x82, 0x0304);
+    write(transition, 0x88, 0x4200);
+    write(transition, 0xa0, 0x30282010, 4);
+    transition.advance(511 - transition.cycles() % 512);
+    start_timer(transition, 0, 65536 - 256);
+    transition.set_pcm_capture(true);
+    transition.advance(256);
+    CHECK(transition.pcm_frames().empty());
+    transition.clear_pcm_frames(); // draining must retain a partial window
+    write(transition, 0x88, 0x0200);
+    transition.advance(255);
+    CHECK(transition.pcm_frames().size() == 1);
+    CHECK(transition.pcm_frames().front() == (PcmFrame{3072, 3072}));
+    Bus bus({0, 0, 0, 0});
+    write(bus, 0x84, 0x80);
+    write(bus, 0x82, 0x0304);
+    write(bus, 0xa0, 0x7f7f7f7f, 4);
+    write(bus, 0x88, 0x03fe); // almost at the top of the DAC range
+    start_timer(bus, 0, 65536 - 64);
+    bus.set_pcm_capture(true);
+    bus.advance(512);
+    CHECK(bus.pcm_frames().front() == PcmFrame{}); // positive excursion clipped
+    write(bus, 0x88, 0xffff);
+    CHECK(bus.peek(io_base + 0x88, 2) == 0xc3fe);
+}
 } // namespace
 
 int main() {
@@ -240,5 +291,6 @@ int main() {
     bounded_capture_and_snapshot();
     mixer_routing_and_timing();
     mixer_fifo_at_sampling_edge();
+    pwm_modes_and_bias();
     std::cout << "direct sound tests passed\n";
 }

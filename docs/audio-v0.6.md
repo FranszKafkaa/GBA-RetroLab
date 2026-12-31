@@ -7,9 +7,29 @@ reproduzíveis, sem tornar o core dependente do SDL3. A 0.6 começa pelo Direct 
 (FIFO A/B) e mantém uma fronteira explícita entre áudio observado, dados de origem
 conhecida e formatos desconhecidos.
 
-## 0.6.2 e 0.6.3 entregues (alpha)
+## 0.6.4 — DAC e PWM (alpha)
 
-O mixer usa a grade de 32.768 Hz (512 ciclos emulados por frame PCM), sem
+A comparação local de caixa-preta com a biblioteca mGBA 0.10.5 instalada
+(confirmando o comportamento do mesmo tipo de core usado pelo OpenEmu)
+mostrou que o jogo de teste usa `SOUNDBIAS=0x4200`: PWM de 65.536 Hz e
+8 bits de resolução. O mixer anterior ignorava esses bits.
+
+O novo mixer considera os quatro períodos de PWM (512, 256, 128 e 64 ciclos),
+soma A/B no domínio de 10 bits, aplica bias, saturação e resolução de 9/8/7/6
+bits. Remove a componente DC do bias e combina os instantes PWM, ponderados
+pelo tempo, na interface PCM estéreo de 32.768 Hz. A filtragem analógica física
+ainda não é modelada. Não há dependência de mGBA no RetroLab.
+
+Na mesma execução local de 420 quadros, o RMS das diferenças entre amostras
+consecutivas caiu de 412,1 para 359,6 (referência mGBA reamostrada: 355,3).
+Não é prova de equivalência sonora: as fases de inicialização dos dois
+emuladores diferem. Nenhum áudio ou material da ROM foi salvo ou publicado.
+Testes sintéticos verificam os modos, ganho, roteamento, saturação,
+quantização, troca de resolução e drenagem da captura sem perder fase.
+
+## 0.6.2 e 0.6.3 entregues (histórico)
+
+O mixer inicial usava a grade de 32.768 Hz (512 ciclos emulados por frame PCM), sem
 relógio do host. Combina os valores retidos A/B, roteamento L/R, ganho de
 50%/100% e master. Estouro de timer no mesmo ciclo de amostragem entra no
 frame antes da mistura. A saída é PCM estéreo assinado de 16 bits, limitada
@@ -102,7 +122,8 @@ Referências: [AGB Programming Manual, Direct Sound](https://mutantstargoat.com/
 | 0.6.1 (alpha entregue) | Relógio de áudio e eventos Direct Sound A/B | Teste de taxas, timer selecionado, overflow, atraso e DMA; todos os bytes consumidos aparecem na ordem, com tempo emulado, independentemente do tamanho do passo |
 | 0.6.2 (alpha entregue) | Mixer e buffer PCM estéreo do core | Silêncio ao desligar, roteamento e volume conforme registradores, sinal e saturação corretos; saída determinística para a mesma entrada e o mesmo tempo |
 | 0.6.3 (alpha entregue) | Captura e reprodução SDL3 | Áudio do core consumido pela interface em fila limitada; pausa, avanço e troca de ROM não reproduzem amostras antigas; ausência de SDL não impede testes headless |
-| 0.6.4 (próximo) | Audio Explorer e WAV | Inspecionar A/B e mix, forma de onda, duração/taxa conhecidas, reproduzir/pausar/loop e exportar captura local; validar cabeçalho WAV e número de amostras |
+| 0.6.4 (alpha) | PWM/DAC variável e reamostragem | Quatro modos e bias/clipping, teste de transição e captura determinística |
+| 0.6.5 (próximo) | Audio Explorer e WAV | Inspecionar A/B e mix, forma de onda, duração/taxa conhecidas, reproduzir/pausar/loop e exportar captura local; validar cabeçalho WAV e número de amostras |
 | 0.6.x | PSG e recursos | Implementar e testar canais de pulso, onda e ruído conforme documentação técnica; mostrar origem de amostra apenas quando houver evidência. A proveniência causal completa fica para 0.7 |
 
 ## Arquitetura proposta
@@ -121,7 +142,7 @@ Experimentos de Player Discovery nunca devem alimentar a fila de reprodução do
 Studio, gravar arquivos nem duplicar eventos do estado real. Captura, inspeção e
 exportação são operações explícitas; ferramentas de leitura não modificam o jogo.
 
-## Próximo passo: Audio Explorer 0.6.4 e PSG
+## Próximo passo: Audio Explorer 0.6.5 e PSG
 
 Expor a janela de eventos e o PCM no Studio para inspeção e captura local:
 formas de onda, canais A/B, mix, duração, taxa de amostragem e exportação WAV.

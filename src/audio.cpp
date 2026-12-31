@@ -14,22 +14,25 @@ void Bus::clear_direct_sound_events() {
 void Bus::set_pcm_capture(bool enabled) {
     pcm_capture_ = enabled;
     clear_pcm_frames();
-    // Align output to the same global clock grid, also after a pause.
-    next_pcm_cycle_ = cycles_ + PcmFrame::cycles_per_frame - cycles_ % PcmFrame::cycles_per_frame;
+    // Start a fresh capture window on the global PWM grid.
+    previous_pwm_cycle_ = cycles_;
+    pwm_sum_left_ = pwm_sum_right_ = 0;
+    pwm_weight_ = 0;
+    schedule_pwm();
+}
+void Bus::schedule_pwm() {
+    unsigned period = pwm_period();
+    next_pwm_cycle_ = cycles_ + period - cycles_ % period;
 }
 void Bus::clear_pcm_frames() {
     pcm_frames_.clear();
     dropped_pcm_frames_ = 0;
 }
-void Bus::mix_pcm_frame() {
-    if (pcm_frames_.size() == PcmFrame::capture_limit) {
-        ++dropped_pcm_frames_;
-        return;
-    }
+void Bus::clock_pwm(uint64_t cycle) {
     int left = 0, right = 0;
     if (sound_master_) {
         for (unsigned i = 0; i < fifo_.size(); ++i) {
-            const int gain = (sound_control_ & (1u << (2 + i))) ? 128 : 64;
+            const int gain = (sound_control_ & (1u << (2 + i))) ? 2 : 1;
             const int sample = int8_t(fifo_[i].sample) * gain;
             if (sound_control_ & (1u << (8 + 4 * i)))
                 right += sample;
@@ -37,8 +40,33 @@ void Bus::mix_pcm_frame() {
                 left += sample;
         }
     }
-    pcm_frames_.push_back({int16_t(std::clamp(left, -32768, 32767)),
-                           int16_t(std::clamp(right, -32768, 32767))});
+    // Ten-bit biased DAC, with 9/8/7/6 effective PWM amplitude bits.
+    // Remove the stationary bias in the exported AC audio approximation.
+    const int bias = sound_bias() & 0x3fe;
+    const int quantization = 1 << (1 + (sound_bias() >> 14));
+    auto dac = [&](int value) {
+        int level = std::clamp(bias + value, 0, 1023);
+        return ((level & -quantization) - (bias & -quantization)) * 64;
+    };
+    // Preserve a stable 32768 Hz interface while combining every native
+    // PWM update. Time weighting also handles a mid-window mode change.
+    const unsigned weight = unsigned(cycle - previous_pwm_cycle_);
+    previous_pwm_cycle_ = cycle;
+    pwm_sum_left_ += dac(left) * int(weight);
+    pwm_sum_right_ += dac(right) * int(weight);
+    pwm_weight_ += weight;
+    if (cycle % PcmFrame::cycles_per_frame != 0)
+        return;
+    if (pcm_frames_.size() == PcmFrame::capture_limit)
+        ++dropped_pcm_frames_;
+    else {
+        auto pcm = [&](int sum) {
+            return int16_t(std::clamp(sum / int(pwm_weight_), -32768, 32767));
+        };
+        pcm_frames_.push_back({pcm(pwm_sum_left_), pcm(pwm_sum_right_)});
+    }
+    pwm_sum_left_ = pwm_sum_right_ = 0;
+    pwm_weight_ = 0;
 }
 
 void Bus::clock_fifo(unsigned timer, unsigned overflows, uint64_t cycle) {
