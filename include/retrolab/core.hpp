@@ -1,4 +1,5 @@
 #pragma once
+#include "retrolab/audio.hpp"
 #include "retrolab/video.hpp"
 #include <array>
 #include <memory>
@@ -66,6 +67,15 @@ class Bus {
     uint8_t fifo_sample(unsigned index) const {
         return fifo_.at(index).sample;
     }
+    // Optional observation buffer; capture never changes emulated state.
+    void set_direct_sound_capture(bool enabled);
+    void clear_direct_sound_events();
+    std::span<const DirectSoundEvent> direct_sound_events() const {
+        return direct_sound_events_;
+    }
+    uint64_t dropped_direct_sound_events() const {
+        return dropped_direct_sound_events_;
+    }
     explicit Bus(std::vector<uint8_t> rom, TraceSink* trace = nullptr);
     uint32_t read(uint32_t address, uint8_t width, AccessKind kind, uint32_t pc,
                   uint64_t instruction);
@@ -113,7 +123,10 @@ class Bus {
         uint32_t address{};
         unsigned words{}, phase{};
     } prefetch_;
-    void clock_fifo(unsigned timer, unsigned overflows);
+    bool direct_sound_capture_{};
+    std::vector<DirectSoundEvent> direct_sound_events_;
+    uint64_t dropped_direct_sound_events_{};
+    void clock_fifo(unsigned timer, unsigned overflows, uint64_t cycle);
     void run_dma(int channel, uint32_t pc, uint64_t instruction);
     std::array<Timer, 4> timers_{};
     std::array<Dma, 4> dma_{};

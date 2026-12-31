@@ -1,0 +1,178 @@
+#include "retrolab/core.hpp"
+#include <iostream>
+#include <vector>
+
+using namespace retro;
+namespace {
+#define CHECK(x)                                                                                  \
+    do {                                                                                          \
+        if (!(x))                                                                                 \
+            throw std::runtime_error(std::to_string(__LINE__) + " failed " #x);                   \
+    } while (false)
+
+void write(Bus& bus, unsigned offset, uint32_t value, uint8_t width = 2) {
+    bus.write(io_base + offset, width, value, 0, 0);
+}
+void start_timer(Bus& bus, unsigned index, uint16_t reload, uint16_t control = 0x80) {
+    write(bus, 0x100 + 4 * index, uint32_t(control) << 16 | reload, 4);
+}
+std::vector<DirectSoundEvent> events(const Bus& bus) {
+    auto span = bus.direct_sound_events();
+    return {span.begin(), span.end()};
+}
+
+void independent_timers_and_chunking() {
+    Bus bus({0, 0, 0, 0});
+    write(bus, 0x84, 0x80);
+    write(bus, 0x82, 0x7300); // A uses timer 0; B uses timer 1.
+    write(bus, 0xa0, 0x7f80ff01, 4);
+    write(bus, 0xa4, 0x040302fe, 4);
+    start_timer(bus, 0, 65536 - 64);
+    uint64_t start_a = bus.cycles();
+    start_timer(bus, 1, 65536 - 96);
+    uint64_t start_b = bus.cycles();
+    bus.set_direct_sound_capture(true);
+    Bus fine = bus;
+    Bus silent = bus;
+    silent.set_direct_sound_capture(false);
+    bus.advance(400);
+    for (int i = 0; i < 400; ++i)
+        fine.advance(1);
+    silent.advance(400);
+    CHECK(events(bus) == events(fine));
+    CHECK(silent.direct_sound_events().empty());
+    const int values_a[]{1, -1, -128, 127, 127, 127};
+    const int values_b[]{-2, 2, 3, 4};
+    unsigned counts[2]{};
+    uint64_t last_cycle = 0;
+    for (const auto& e : bus.direct_sound_events()) {
+        CHECK(e.cycle >= last_cycle);
+        last_cycle = e.cycle;
+        CHECK(e.channel < 2 && e.timer == e.channel);
+        unsigned n = counts[e.channel]++;
+        CHECK(n < (e.channel ? 4u : 6u));
+        CHECK(e.cycle == (e.channel ? start_b + 96 * (n + 1) : start_a + 64 * (n + 1)));
+        CHECK(e.sample == (e.channel ? values_b[n] : values_a[n]));
+        CHECK(e.underflow == (n >= 4));
+        CHECK(e.fifo_level == (n < 4 ? 3 - n : 0));
+        CHECK(!e.refill_requested);
+    }
+    CHECK(counts[0] == 6 && counts[1] == 4);
+    CHECK(bus.fifo_sample(0) == silent.fifo_sample(0) && bus.fifo_level(0) == silent.fifo_level(0));
+    CHECK(bus.fifo_sample(1) == silent.fifo_sample(1) && bus.fifo_level(1) == silent.fifo_level(1));
+    CHECK(bus.cycles() == silent.cycles());
+}
+
+void cascaded_timer_and_master() {
+    Bus bus({0, 0, 0, 0});
+    write(bus, 0x84, 0x80);
+    write(bus, 0x82, 0x4400); // both FIFOs use cascaded timer 1.
+    write(bus, 0xa0, 0x04030201, 4);
+    write(bus, 0xa4, 0x807f00ff, 4);
+    start_timer(bus, 1, 65536 - 2, 0x84);
+    start_timer(bus, 0, 65536 - 3, 0x81); // /64 -> overflow every 192 cycles.
+    uint64_t start = bus.cycles();
+    bus.set_direct_sound_capture(true);
+    bus.advance(100); // leave the prescaler partially advanced.
+    CHECK(bus.direct_sound_events().empty());
+    bus.advance(668); // 2 cascaded overflows, A and B simultaneously.
+    const auto e = events(bus);
+    CHECK(e.size() == 4);
+    for (unsigned i = 0; i < e.size(); ++i) {
+        CHECK(e[i].cycle == start + 384 * (1 + i / 2));
+        CHECK(e[i].timer == 1 && e[i].channel == i % 2);
+    }
+    CHECK(e[0].sample == 1 && e[1].sample == -1 && e[2].sample == 2 && e[3].sample == 0);
+    write(bus, 0x84, 0);
+    bus.advance(1000);
+    CHECK(events(bus) == e); // no new timer-driven samples while disabled.
+    write(bus, 0x82, 0xcc00); // reset A and B; keep timer 1 selected.
+    CHECK(bus.fifo_level(0) == 0 && bus.fifo_level(1) == 0);
+    CHECK(bus.fifo_sample(0) == 0 && bus.fifo_sample(1) == 0);
+}
+
+void simultaneous_timer_order() {
+    Bus bus({0, 0, 0, 0});
+    write(bus, 0x84, 0x80);
+    write(bus, 0x82, 0x4000); // A uses timer 0 and B cascaded timer 1.
+    write(bus, 0xa0, 0x04030201, 4);
+    write(bus, 0xa4, 0x08070605, 4);
+    start_timer(bus, 1, 65536 - 2, 0x84);
+    start_timer(bus, 0, 65536 - 3);
+    uint64_t start = bus.cycles();
+    bus.set_direct_sound_capture(true);
+    bus.advance(12);
+    const auto e = events(bus);
+    CHECK(e.size() == 6);
+    const unsigned offsets[]{3, 6, 6, 9, 12, 12};
+    const unsigned channels[]{0, 0, 1, 0, 0, 1};
+    const int values[]{1, 2, 5, 3, 4, 6};
+    for (unsigned i = 0; i < e.size(); ++i) {
+        CHECK(e[i].cycle == start + offsets[i]);
+        CHECK(e[i].channel == channels[i] && e[i].timer == channels[i]);
+        CHECK(e[i].sample == values[i] && !e[i].underflow);
+    }
+}
+
+void dma_refill_threshold() {
+    Bus bus({0, 0, 0, 0});
+    write(bus, 0x84, 0x80);
+    write(bus, 0x82, 0x4000); // timer 0 for FIFO A only.
+    for (unsigned i = 0; i < 8; ++i)
+        write(bus, 0xa0, 0x04030201, 4);
+    for (unsigned i = 0; i < 4; ++i)
+        bus.patch_ram(iwram_base + i * 4, 4, 0x08070605);
+    write(bus, 0xbc, iwram_base, 4);
+    write(bus, 0xc0, io_base + 0xa0, 4);
+    write(bus, 0xc4, 0xb2000001, 4); // DMA1 repeat, special FIFO mode.
+    start_timer(bus, 0, 65536 - 128);
+    uint64_t start = bus.cycles();
+    bus.set_direct_sound_capture(true);
+    bus.advance(15 * 128);
+    CHECK(bus.fifo_level(0) == 17);
+    CHECK(!bus.direct_sound_events().back().refill_requested);
+    bus.advance(128);
+    auto request = bus.direct_sound_events().back();
+    CHECK(request.cycle == start + 16 * 128 && request.fifo_level == 16 && request.refill_requested);
+    // Delay service by one sample; a pending DMA is not requested twice.
+    bus.advance(128);
+    CHECK(bus.fifo_level(0) == 15 && !bus.direct_sound_events().back().refill_requested);
+    bus.service_dma(0, 0);
+    CHECK(bus.fifo_level(0) == 31);
+    CHECK(bus.direct_sound_events().size() == 17);
+    bus.advance(16 * 128 - (bus.cycles() - request.cycle));
+    CHECK(bus.direct_sound_events().back().refill_requested);
+    CHECK(bus.fifo_level(0) == 16);
+}
+
+void bounded_capture_and_snapshot() {
+    Bus bus({0, 0, 0, 0});
+    write(bus, 0x84, 0x80);
+    write(bus, 0x82, 0x4000);
+    start_timer(bus, 0, 65535);
+    bus.set_direct_sound_capture(true);
+    bus.advance(4);
+    CHECK(bus.direct_sound_events().size() == 4);
+    Bus copy = bus;
+    copy.set_direct_sound_capture(false);
+    copy.advance(20);
+    CHECK(copy.direct_sound_events().empty());
+    CHECK(bus.direct_sound_events().size() == 4);
+    bus.advance(DirectSoundEvent::capture_limit);
+    CHECK(bus.direct_sound_events().size() == DirectSoundEvent::capture_limit);
+    CHECK(bus.dropped_direct_sound_events() == 4);
+    bus.clear_direct_sound_events();
+    CHECK(bus.direct_sound_events().empty() && bus.dropped_direct_sound_events() == 0);
+    bus.advance(1);
+    CHECK(bus.direct_sound_events().size() == 1);
+}
+} // namespace
+
+int main() {
+    independent_timers_and_chunking();
+    cascaded_timer_and_master();
+    simultaneous_timer_order();
+    dma_refill_threshold();
+    bounded_capture_and_snapshot();
+    std::cout << "direct sound tests passed\n";
+}

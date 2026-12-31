@@ -47,7 +47,14 @@ void Bus::charge(uint32_t address, uint8_t width, bool fetch) {
     if (gamepak && fetch && (wait_ & 0x4000) && ((address + width) & 0x1ffff))
         prefetch_.address = address + width;
 }
+// Timer arithmetic stays batched, but the optional Direct Sound observer
+// receives each overflow with its exact offset inside the clock chunk.
 void Bus::tick_timers(unsigned clocks) {
+    struct OverflowSchedule {
+        unsigned count{};
+        uint64_t first{}, period{};
+    };
+    std::array<OverflowSchedule, 2> sound{};
     unsigned overflows = 0;
     for (unsigned i = 0; i < 4; ++i) {
         auto& timer = timers_[i];
@@ -56,11 +63,19 @@ void Bus::tick_timers(unsigned clocks) {
             continue;
         }
         unsigned ticks = overflows;
+        uint64_t first_tick = 0, tick_period = 0;
         if (!(timer.control & 4)) {
             unsigned prescaler = divisors[timer.control & 3];
+            first_tick = prescaler - timer.phase;
+            tick_period = prescaler;
             timer.phase += clocks;
             ticks = timer.phase / prescaler;
             timer.phase %= prescaler;
+        } else if (i == 1) {
+            // Timer 1 in cascade mode counts timer 0 overflows instead of
+            // prescaled CPU cycles. Its first tick may be mid-chunk.
+            first_tick = sound[0].first;
+            tick_period = sound[0].period;
         }
         unsigned total = timer.count + ticks;
         overflows = 0;
@@ -68,12 +83,33 @@ void Bus::tick_timers(unsigned clocks) {
             unsigned period = 65536 - timer.reload;
             overflows = 1 + (total - 65536) / period;
             total = timer.reload + (total - 65536) % period;
-            if (i < 2 && sound_master_)
-                clock_fifo(i, overflows);
+            if (i < sound.size() && sound_master_) {
+                const unsigned until_first = 65536 - timer.count;
+                sound[i] = {overflows, first_tick + (until_first - 1) * tick_period,
+                            period * tick_period};
+            }
             if (timer.control & 64)
                 request_irq(8u << i);
         }
         timer.count = total;
+    }
+
+    if (!direct_sound_capture_) {
+        // The held sample, occupancy and pending DMA request are identical
+        // when nobody needs the individual intermediate events.
+        for (unsigned i = 0; i < sound.size(); ++i)
+            if (sound[i].count)
+                clock_fifo(i, sound[i].count, cycles_ + sound[i].first);
+        return;
+    }
+    // Merge the two ordered schedules. Timer 0 precedes timer 1 on a tie;
+    // within one timer, FIFO A precedes FIFO B.
+    while (sound[0].count || sound[1].count) {
+        unsigned i = !sound[0].count || (sound[1].count && sound[1].first < sound[0].first);
+        auto& next = sound[i];
+        clock_fifo(i, 1, cycles_ + next.first);
+        --next.count;
+        next.first += next.period;
     }
 }
 // Process clock chunks up to the next raster boundary, in chronological order.
@@ -126,27 +162,6 @@ void Bus::advance(uint32_t clocks) {
             }
             if (line == (status_ >> 8) && (status_ & 32))
                 request_irq(4);
-        }
-    }
-}
-void Bus::clock_fifo(unsigned timer, unsigned overflows) {
-    for (unsigned i = 0; i < 2; ++i) {
-        if (((sound_control_ >> (10 + 4 * i)) & 1) != timer)
-            continue;
-        auto& fifo = fifo_[i];
-        unsigned consumed = std::min(overflows, fifo.size);
-        if (consumed) {
-            fifo.head = (fifo.head + consumed) % 32;
-            fifo.sample = fifo.bytes[(fifo.head + 31) % 32];
-            fifo.size -= consumed;
-        }
-        if (fifo.size > 16)
-            continue;
-        for (int n : {1, 2}) {
-            auto& channel = dma_[n];
-            if (!channel.running && (channel.control & 0xb000) == 0xb000 &&
-                channel.to == io_base + 0xa0 + 4 * i)
-                channel.pending = true;
         }
     }
 }

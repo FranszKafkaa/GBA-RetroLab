@@ -41,6 +41,7 @@ Os headers internos não fazem parte da interface pública do core.
 | Quanto custa um acesso e o que acontece ao passar um ciclo | [`hardware.cpp`](../src/hardware.cpp) (`charge()`, `advance()`) |
 | Leitura/escrita dos registradores do hardware | [`io.cpp`](../src/io.cpp) (`read_io()`, `write_io()`) |
 | Como um canal DMA copia dados | [`dma.cpp`](../src/dma.cpp) (`run_dma()`) |
+| Eventos Direct Sound e FIFOs A/B | [`audio.cpp`](../src/audio.cpp), [`audio.hpp`](../include/retrolab/audio.hpp) |
 | Como uma linha vira pixels | [`video.cpp`](../src/video.cpp) (`Video::draw()`) |
 | Tiles, sprites, transformações e janela OBJ | [`video_objects.cpp`](../src/video_objects.cpp) |
 | A paisagem sintética da demo | [`video_demo.cpp`](../src/video_demo.cpp) |
