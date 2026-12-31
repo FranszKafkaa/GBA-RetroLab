@@ -182,7 +182,7 @@ Se você quer compreender ou contribuir com o código, comece pelo **[guia de le
 
 ## Validação
 
-O RetroLab usa programas sintéticos originais, casos de CPU, barramento, periféricos, pixel rendering, debugger e descoberta automática. A última validação da v0.5.2 no macOS aprovou os 10 testes do CTest e o script headless com AddressSanitizer e UndefinedBehaviorSanitizer.
+O RetroLab usa programas sintéticos originais, casos de CPU, barramento, periféricos, pixel rendering, debugger e descoberta automática. A validação local da v0.5.2 em 31/12/2026 no macOS aprovou os 10 testes do CTest. Uma validação anterior também aprovou o script headless com AddressSanitizer e UndefinedBehaviorSanitizer.
 
 O detector é testado com coordenadas independentes, coordenadas acopladas e formatos de ponto fixo alternativos. Existe ainda um replay opcional usando uma ROM local fornecida pelo usuário, sem uma tabela prévia de endereços.
 
@@ -196,7 +196,8 @@ Esses resultados não significam compatibilidade total com o catálogo de GBA. A
 | v0.4 | PPU, entrada de controle e Studio SDL3 | Alpha |
 | v0.5 | Debugger e explorador de recursos gráficos | Alpha |
 | v0.5.1 | Viewports widescreen nativos | Alpha |
-| v0.5.2 | Descoberta automática e refatoração de legibilidade | Alpha atual |
+| v0.5.2 | Descoberta automática, busca manual de RAM, testes de causalidade e refatoração de legibilidade | Alpha atual |
+| v0.5.3 | Validar descoberta em gêneros diferentes e aprimorar a identificação de atributos do jogador | Próximo (proposto) |
 | v0.6 | Captura/reprodução de áudio e inspeção de amostras | Planejado |
 | v0.7 | Proveniência: rastrear ROM → RAM → VRAM → pixel | Planejado |
 | v0.8 | RetroTrace temporal: snapshots e replay determinístico | Planejado |
@@ -210,7 +211,7 @@ A prioridade é aprender, preservar a arquitetura e aumentar a precisão com tes
 - Boot completo, precisão temporal de hardware e compatibilidade com jogos comerciais ainda não estão garantidos.
 - A BIOS não é distribuída. Algumas rotinas têm implementação aproximada; `--vectors` permite usar uma imagem local.
 - A EEPROM atualmente usa memória temporária; reiniciar ou fechar o Studio pode descartar o progresso.
-- Reprodução de áudio, saves persistentes, rastreamento causal completo, recompilação e netplay ainda não estão implementados.
+- Reprodução de áudio, saves persistentes, rastreamento causal completo, criação de mods, recompilação e netplay ainda não estão implementados.
 
 O repositório contém o código, a documentação, demos originais e testes; nenhuma ROM comercial, BIOS ou arquivo de save é distribuído.
 
