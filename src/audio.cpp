@@ -1,5 +1,6 @@
 #include "retrolab/core.hpp"
 #include <algorithm>
+#include <cmath>
 
 namespace retro {
 void Bus::set_direct_sound_capture(bool enabled) {
@@ -67,6 +68,33 @@ void Bus::clock_pwm(uint64_t cycle) {
     }
     pwm_sum_left_ = pwm_sum_right_ = 0;
     pwm_weight_ = 0;
+}
+
+// Playback-only reconstruction: a 20 Hz DC blocker followed by a
+// second-order Butterworth low-pass at 10 kHz (32768 Hz sampling).
+// The constants come from a bilinear transform with frequency prewarping;
+// no game or emulator-specific coefficients. Keep filter state per side.
+int16_t PlaybackFilter::Channel::process(int16_t input) {
+    constexpr double dc_feedback = 0.9961723920675813;
+    constexpr double b0 = 0.4023261652800707;
+    constexpr double b1 = 0.8046523305601414;
+    constexpr double b2 = b0;
+    constexpr double a1 = 0.40813103299578596;
+    constexpr double a2 = 0.2011736281244968;
+    double highpass = input - previous_input + dc_feedback * previous_highpass;
+    previous_input = input;
+    previous_highpass = highpass;
+    double output = b0 * highpass + z1;
+    z1 = b1 * highpass - a1 * output + z2;
+    z2 = b2 * highpass - a2 * output;
+    return int16_t(std::clamp(std::lround(output), -32768L, 32767L));
+}
+PcmFrame PlaybackFilter::process(PcmFrame input) {
+    return {left_.process(input.left), right_.process(input.right)};
+}
+void PlaybackFilter::reset() {
+    left_ = {};
+    right_ = {};
 }
 
 void Bus::clock_fifo(unsigned timer, unsigned overflows, uint64_t cycle) {

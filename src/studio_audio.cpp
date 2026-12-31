@@ -37,6 +37,8 @@ void StudioAudio::fail(Bus& bus) {
 }
 void StudioAudio::reset(Bus& bus) {
     bus.set_pcm_capture(false);
+    filter_.reset();
+    filtered_.clear();
     active_ = playing_ = false;
     if (stream_ && (!SDL_PauseAudioStreamDevice(stream_) || !SDL_ClearAudioStream(stream_)))
         fail(bus);
@@ -64,6 +66,8 @@ unsigned StudioAudio::submit(Bus& bus) {
         // A dropped window contains old frames. Skip it rather than playing
         // late data or silently treating missing PCM as continuous sound.
         bus.clear_pcm_frames();
+        filter_.reset();
+        filtered_.clear();
         playing_ = false;
         if (!SDL_PauseAudioStreamDevice(stream_) || !SDL_ClearAudioStream(stream_))
             fail(bus);
@@ -92,9 +96,15 @@ unsigned StudioAudio::submit(Bus& bus) {
         if (playing_ && queued <= low_water_bytes)
             ++underruns_;
         playing_ = false;
+        filter_.reset();
         queued = 0;
     }
-    if (!SDL_PutAudioStreamData(stream_, frames.data(), bytes)) {
+    filtered_.resize(frames.size());
+    std::transform(frames.begin(), frames.end(), filtered_.begin(),
+                   [&](PcmFrame sample) { return filter_.process(sample); });
+    // Keep the filter warm in raw mode, allowing an immediate A/B check.
+    const PcmFrame* output = filter_enabled_ ? filtered_.data() : frames.data();
+    if (!SDL_PutAudioStreamData(stream_, output, bytes)) {
         fail(bus);
         return 0;
     }
@@ -144,6 +154,9 @@ void studio_audio_test(bool audible) {
         if (!count || !output.active() || !bus.pcm_frames().empty())
             throw std::runtime_error("SDL PCM submission failed");
         produced += count;
+        if (!std::any_of(output.filtered_.begin(), output.filtered_.end(),
+                         [](auto frame) { return frame.left || frame.right; }))
+            throw std::runtime_error("Playback filter silenced the diagnostic");
         if (!audible && SDL_AudioStreamDevicePaused(output.stream_) != (chunk < 2))
             throw std::runtime_error("Audio prebuffer threshold not respected");
         if (audible)
@@ -165,6 +178,9 @@ void studio_audio_test(bool audible) {
             throw std::runtime_error("Audio starvation did not re-prime");
     }
     output.reset(bus);
+    output.toggle_filter();
+    if (output.filter_enabled())
+        throw std::runtime_error("Raw playback toggle failed");
     bus.advance(512);
     if (output.active() || !bus.pcm_frames().empty())
         throw std::runtime_error("Audio did not stop on reset");

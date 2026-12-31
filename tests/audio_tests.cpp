@@ -1,6 +1,8 @@
 #include "retrolab/core.hpp"
 #include <iostream>
 #include <vector>
+#include <cmath>
+#include <numbers>
 
 using namespace retro;
 namespace {
@@ -281,6 +283,37 @@ void pwm_modes_and_bias() {
     write(bus, 0x88, 0xffff);
     CHECK(bus.peek(io_base + 0x88, 2) == 0xc3fe);
 }
+void playback_filter_rejects_dc_and_images() {
+    PlaybackFilter filter;
+    PcmFrame last;
+    // Constant offset must decay while the other channel stays silent.
+    for (int i = 0; i < 8192; ++i)
+        last = filter.process({8192, 0});
+    CHECK(std::abs(int(last.left)) <= 1 && last.right == 0);
+    auto response = [&](double frequency) {
+        filter.reset();
+        double in_power = 0, out_power = 0;
+        for (int n = 0; n < 8192; ++n) {
+            auto sample = int16_t(12000 * std::sin(2 * std::numbers::pi * frequency * n /
+                                                   PcmFrame::sample_rate));
+            auto y = filter.process({sample, 0});
+            CHECK(y.right == 0);
+            if (n >= 1024) {
+                in_power += double(sample) * sample;
+                out_power += double(y.left) * y.left;
+            }
+        }
+        return std::sqrt(out_power / in_power);
+    };
+    CHECK(response(1000) > 0.98 && response(1000) < 1.02);
+    CHECK(response(14000) < 0.2);
+    filter.reset();
+    auto first = filter.process({-2000, 3000});
+    for (int i=0;i<50;++i)
+        filter.process({12000, -12000});
+    filter.reset();
+    CHECK(filter.process({-2000, 3000}) == first);
+}
 } // namespace
 
 int main() {
@@ -292,5 +325,6 @@ int main() {
     mixer_routing_and_timing();
     mixer_fifo_at_sampling_edge();
     pwm_modes_and_bias();
+    playback_filter_rejects_dc_and_images();
     std::cout << "direct sound tests passed\n";
 }

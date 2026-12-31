@@ -6,7 +6,7 @@
 
 **Explore o Game Boy Advance por dentro. Um emulador escrito do zero para quem quer entender jogos, não apenas executá-los.**
 
-`C++23` · `SDL3` · `ARM7TDMI` · `v0.6.4-alpha`
+`C++23` · `SDL3` · `ARM7TDMI` · `v0.6.5-alpha`
 
 [O que é](#o-que-é-o-retrolab) · [Recursos](#recursos) · [Começar](#começar) · [Arquitetura](#arquitetura) · [Roadmap](#roadmap)
 
@@ -35,7 +35,7 @@ Imagine poder pausar um jogo, seguir as instruções ARM/THUMB que ele executa, 
 | **Resource Explorer** | Inspecionar o mapa de cobertura de ROM, bytes, transferências DMA e prévias gráficas. | Disponível, parcial |
 | **Automatic Player Discovery** | Detectar candidatos a coordenadas X/Y e rastrear os PCs que leem e escrevem na RAM. | Experimental |
 | **Direct Sound / FIFO** | Eventos PCM de 8 bits, ciclos, timers, nível da FIFO e requisições DMA. | Experimental |
-| **Áudio Direct Sound** | Mixer estéreo com DAC/PWM variável, reprodução SDL3 a 1x e mute com Y; PSG ainda pendente. | Experimental (0.6.4) |
+| **Áudio Direct Sound** | Mixer estéreo com DAC/PWM variável, filtro de saída, reprodução SDL3 a 1x e mute com Y; PSG ainda pendente. | Experimental (0.6.5) |
 | **Busca manual de RAM** | Comparar amostras, filtrar valores e acompanhar endereços. | Disponível |
 | **Sprite e tile viewer** | Explorar sprites OAM, ampliar recursos e interpretar bytes com paletas e formatos gráficos. | Disponível |
 | **Widescreen nativo** | Alternar entre 3:2, 16:10 e 16:9 usando dados de vídeo emulados, sem esticar a imagem central. | Experimental |
@@ -108,7 +108,7 @@ O último comando abre a demo Sunset; não é necessário fornecer uma ROM para 
 ./build/cmake/retrolab_studio --audio-test
 ```
 
-Abra sua ROM normalmente para ouvir o áudio Direct Sound emulado. O Studio reproduz áudio em velocidade 1x e limpa a fila ao pausar, trocar de ROM ou entrar no debugger.
+Abra sua ROM normalmente para ouvir o áudio Direct Sound emulado. O Studio reproduz áudio em velocidade 1x e limpa a fila ao pausar, trocar de ROM ou entrar no debugger. Pressione **F** para comparar o filtro de saída com o PCM bruto.
 
 Para executar uma ROM fornecida por você ou exportar uma imagem:
 
@@ -193,7 +193,7 @@ Se você quer compreender ou contribuir com o código, comece pelo **[guia de le
 
 ## Validação
 
-O RetroLab usa programas sintéticos originais, casos de CPU, barramento, periféricos, pixel rendering, debugger e descoberta automática. A validação local da v0.6.4 em 31/12/2026 no macOS aprovou os 12 testes do CTest com Studio. A suíte headless inclui o mixer e a temporização Direct Sound. O workflow de CI executa a suíte headless sem SDL, ROM comercial ou BIOS.
+O RetroLab usa programas sintéticos originais, casos de CPU, barramento, periféricos, pixel rendering, debugger e descoberta automática. A validação local da v0.6.5 em 31/12/2026 no macOS aprovou os 12 testes do CTest com Studio. A suíte headless inclui o mixer e a temporização Direct Sound. O workflow de CI executa a suíte headless sem SDL, ROM comercial ou BIOS.
 
 O detector é testado com coordenadas independentes, coordenadas acopladas, escritas condicionais a direções e formatos de ponto fixo alternativos. Existe ainda um replay opcional usando uma ROM local fornecida pelo usuário, sem uma tabela prévia de endereços.
 
@@ -212,8 +212,9 @@ Esses resultados não significam compatibilidade total com o catálogo de GBA. A
 | v0.6.1 | Eventos Direct Sound A/B, temporização e captura limitada | Alpha |
 | v0.6.2 | Mixer PCM estéreo do core | Alpha |
 | v0.6.3 | Reprodução SDL3 e mute | Alpha |
-| v0.6.4 | DAC e PWM conforme SOUNDBIAS, reamostragem | Alpha atual |
-| v0.6.5–0.6.x | Audio Explorer, captura WAV e canais PSG | [Próximas etapas](docs/audio-v0.6.md) |
+| v0.6.4 | DAC e PWM conforme SOUNDBIAS, reamostragem | Alpha |
+| v0.6.5 | Filtro de saída e comparação A/B | Alpha atual |
+| v0.6.6–0.6.x | Audio Explorer, captura WAV e canais PSG | [Próximas etapas](docs/audio-v0.6.md) |
 | v0.7 | Proveniência: rastrear ROM → RAM → VRAM → pixel | Planejado |
 | v0.8 | RetroTrace temporal: snapshots e replay determinístico | Planejado |
 | v0.9 | RetroMod: criar, testar e compartilhar mods para GBA (sprites, paletas, dados e patches de ROM) | Planejado |

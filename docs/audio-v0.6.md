@@ -7,6 +7,26 @@ reproduzíveis, sem tornar o core dependente do SDL3. A 0.6 começa pelo Direct 
 (FIFO A/B) e mantém uma fronteira explícita entre áudio observado, dados de origem
 conhecida e formatos desconhecidos.
 
+## 0.6.5 — Filtro de reconstrução de saída (alpha)
+
+Uma comparação do mesmo trecho alinhado por correlação (sem salvar áudio)
+mostrou componente DC e imagens de altas frequências que excediam a
+referência mGBA. O teste silencioso do CoreAudio real a 44,1 kHz observou
+301 solicitações sem falta de dados no produtor.
+
+O Studio aplica um bloqueador DC de 20 Hz e um passa-baixas Butterworth de
+segunda ordem a 10 kHz sobre o PCM emulado. Os coeficientes são calculados
+a partir da transformada bilinear para 32.768 Hz; o filtro não representa
+uma medição do circuito analógico físico. Cada lado tem estado independente
+que persiste entre frames e é reiniciado ao limpar a fila. A captura bruta
+do Bus e os experimentos de descoberta permanecem intactos.
+
+No trecho local, a média PCM passou de -329,3 a -1,5 (referência -3,7),
+e a energia acima de 8 kHz de 0,934% a 0,367% (referência 0,444%).
+Isso é uma aproximação objetiva de espectro, não confirmação de qualidade
+auditiva. **F** alterna entre a saída filtrada (padrão) e a bruta, sem
+alterar a emulação. O título mostra o modo escolhido.
+
 ## 0.6.4 — DAC e PWM (alpha)
 
 A comparação local de caixa-preta com a biblioteca mGBA 0.10.5 instalada
@@ -123,7 +143,8 @@ Referências: [AGB Programming Manual, Direct Sound](https://mutantstargoat.com/
 | 0.6.2 (alpha entregue) | Mixer e buffer PCM estéreo do core | Silêncio ao desligar, roteamento e volume conforme registradores, sinal e saturação corretos; saída determinística para a mesma entrada e o mesmo tempo |
 | 0.6.3 (alpha entregue) | Captura e reprodução SDL3 | Áudio do core consumido pela interface em fila limitada; pausa, avanço e troca de ROM não reproduzem amostras antigas; ausência de SDL não impede testes headless |
 | 0.6.4 (alpha) | PWM/DAC variável e reamostragem | Quatro modos e bias/clipping, teste de transição e captura determinística |
-| 0.6.5 (próximo) | Audio Explorer e WAV | Inspecionar A/B e mix, forma de onda, duração/taxa conhecidas, reproduzir/pausar/loop e exportar captura local; validar cabeçalho WAV e número de amostras |
+| 0.6.5 (alpha) | Filtro de saída e A/B | DC, passband, rejeição de altas frequências, estéreo e reset testados |
+| 0.6.6 (próximo) | Audio Explorer e WAV | Inspecionar A/B e mix, forma de onda, duração/taxa conhecidas, reproduzir/pausar/loop e exportar captura local; validar cabeçalho WAV e número de amostras |
 | 0.6.x | PSG e recursos | Implementar e testar canais de pulso, onda e ruído conforme documentação técnica; mostrar origem de amostra apenas quando houver evidência. A proveniência causal completa fica para 0.7 |
 
 ## Arquitetura proposta
@@ -142,7 +163,7 @@ Experimentos de Player Discovery nunca devem alimentar a fila de reprodução do
 Studio, gravar arquivos nem duplicar eventos do estado real. Captura, inspeção e
 exportação são operações explícitas; ferramentas de leitura não modificam o jogo.
 
-## Próximo passo: Audio Explorer 0.6.5 e PSG
+## Próximo passo: Audio Explorer 0.6.6 e PSG
 
 Expor a janela de eventos e o PCM no Studio para inspeção e captura local:
 formas de onda, canais A/B, mix, duração, taxa de amostragem e exportação WAV.

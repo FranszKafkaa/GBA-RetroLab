@@ -192,6 +192,10 @@ void studio(std::string path, const char* vectors, bool smoke, bool inspect, boo
                 muted = !muted;
                 continue;
             }
+            if (e.key.key == SDLK_F && !panel.editing) {
+                audio.toggle_filter();
+                continue;
+            }
             if (e.key.key == SDLK_I) {
                 toggle();
                 continue;
@@ -304,6 +308,7 @@ void studio(std::string path, const char* vectors, bool smoke, bool inspect, boo
                  std::to_string(machine->bus.video().frames());
         title += "   |   W " + std::string(ratios[unsigned(aspect)]);
         title += "   |   Y Audio " + std::string(!audio.available() ? "unavailable" : muted ? "muted" : audio.buffering() ? "buffering" : audio.active() ? "on" : "paused");
+        title += audio.filter_enabled() ? "   F filter" : "   F raw";
         if (audio.underruns())
             title += " (underruns: " + std::to_string(audio.underruns()) + ")";
         title += "   |   " + (status.empty()

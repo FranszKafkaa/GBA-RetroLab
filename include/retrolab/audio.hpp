@@ -22,4 +22,16 @@ struct PcmFrame {
     int16_t left{}, right{};
     bool operator==(const PcmFrame&) const = default;
 };
+// Host reconstruction filter. Raw captured PCM remains unmodified.
+class PlaybackFilter {
+    struct Channel {
+        double previous_input{}, previous_highpass{}, z1{}, z2{};
+        int16_t process(int16_t input);
+    };
+    Channel left_, right_;
+
+  public:
+    PcmFrame process(PcmFrame input);
+    void reset();
+};
 } // namespace retro
