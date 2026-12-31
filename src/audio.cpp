@@ -1,6 +1,7 @@
 #include "retrolab/core.hpp"
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 
 namespace retro {
 void Bus::set_direct_sound_capture(bool enabled) {
@@ -93,6 +94,84 @@ PcmFrame PlaybackFilter::process(PcmFrame input) {
     return {left_.process(input.left), right_.process(input.right)};
 }
 void PlaybackFilter::reset() {
+    left_ = {};
+    right_ = {};
+}
+
+unsigned Bus::direct_sound_rate() const {
+    if (!sound_master_)
+        return 0;
+    constexpr unsigned divisors[]{1, 64, 256, 1024};
+    auto timer_period = [&](unsigned i) -> uint64_t {
+        if (!(timers_[i].control & 128))
+            return 0;
+        return uint64_t(65536 - timers_[i].reload) * divisors[timers_[i].control & 3];
+    };
+    unsigned rate = 0;
+    for (unsigned i = 0; i < fifo_.size(); ++i) {
+        if (!(sound_control_ & (0x300u << (4 * i))))
+            continue;
+        unsigned timer = (sound_control_ >> (10 + 4 * i)) & 1;
+        uint64_t period = timer_period(timer);
+        if (timer == 1 && (timers_[1].control & 4))
+            period = period ? timer_period(0) * (65536 - timers_[1].reload) : 0;
+        if (period)
+            rate = std::max(rate, unsigned((16777216ull + period / 2) / period));
+    }
+    return rate;
+}
+
+// A fourth-order Butterworth anti-imaging filter, before host conversion.
+// The cutoff follows the highest routed FIFO rate so a lower-rate source
+// does not remove legitimate content from a second, faster source.
+void SourceFilter::set_source_rate(unsigned rate) {
+    if (rate == rate_)
+        return;
+    rate_ = rate;
+    active_ = rate && rate * 0.55 < 10000.0;
+    left_ = {};
+    right_ = {};
+    fade_ = 0;
+    if (!active_)
+        return;
+    double cutoff = std::max(500.0, rate * 0.55);
+    double k = std::tan(std::numbers::pi * cutoff / PcmFrame::sample_rate);
+    // Pole pairs of a fourth-order Butterworth response; low Q first.
+    constexpr std::array<double, 2> q{0.541196100146197, 1.306562964876377};
+    for (unsigned i = 0; i < sections_.size(); ++i) {
+        double norm = 1 / (1 + k / q[i] + k * k);
+        double b = k * k * norm;
+        sections_[i] = {b, 2 * b, b, 2 * (k * k - 1) * norm,
+                        (1 - k / q[i] + k * k) * norm};
+    }
+}
+double SourceFilter::Channel::process(double input, const std::array<Coefficients, 2>& sections) {
+    for (unsigned i = 0; i < sections.size(); ++i) {
+        const auto& c = sections[i];
+        double output = c.b0 * input + z1[i];
+        z1[i] = c.b1 * input - c.a1 * output + z2[i];
+        z2[i] = c.b2 * input - c.a2 * output;
+        input = output;
+    }
+    return input;
+}
+PcmFrame SourceFilter::process(PcmFrame input) {
+    if (!active_)
+        return input;
+    // Smoothly introduce a changed filter in a few milliseconds.
+    constexpr unsigned transition = 128;
+    double blend = double(fade_) / transition;
+    if (fade_ < transition)
+        ++fade_;
+    auto convert = [&](int16_t sample, Channel& channel) {
+        double out = channel.process(sample, sections_);
+        return int16_t(std::clamp(std::lround(sample + blend * (out - sample)), -32768L, 32767L));
+    };
+    return {convert(input.left, left_), convert(input.right, right_)};
+}
+void SourceFilter::reset() {
+    rate_ = fade_ = 0;
+    active_ = false;
     left_ = {};
     right_ = {};
 }

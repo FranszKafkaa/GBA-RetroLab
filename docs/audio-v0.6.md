@@ -7,6 +7,32 @@ reproduzíveis, sem tornar o core dependente do SDL3. A 0.6 começa pelo Direct 
 (FIFO A/B) e mantém uma fronteira explícita entre áudio observado, dados de origem
 conhecida e formatos desconhecidos.
 
+## 0.6.6 — Filtro adaptativo anti-imagens (alpha)
+
+Na execução local de 2.340 quadros (~39 s), o pico depois do SDL foi
+17.143 em escala 16-bit (52,3%), sem clipping. As 130 faltas em cada FIFO
+ocorreram somente nos quadros 720–721, quando o jogo desabilitou DMA;
+não justificam alterar o comportamento emulado.
+
+O relógio Direct Sound da ROM local opera a 10.512 Hz (timer de 1.596
+ciclos). O teto de informação dessa fonte é cerca de 5,26 kHz; o restante
+pode conter imagens da amostragem. O modo `clean` aplica um passa-baixas
+Butterworth de quarta ordem com corte a 55% da maior taxa FIFO roteada,
+entre 500 Hz e 10 kHz, após o filtro da 0.6.5. Bypass quando a taxa é
+desconhecida ou alta. As mudanças usam uma transição curta de 128 amostras.
+O estado é exclusivo da reprodução, não muda o PCM de análise.
+PSG futuro precisa de caminho de filtragem separado.
+
+No teste sintético, para fonte 10.512 Hz, 4 kHz é preservado a mais de
+95%, a imagem de 6,512 kHz cai a menos de 55% e 10,512 kHz cai abaixo de
+5% da amplitude. No trecho real alinhado usado na 0.6.5, a energia
+acima de 5 kHz passa de aproximadamente 0,805% a 0,158%, mantendo o RMS
+praticamente igual (1.348 a 1.344). É uma opção de limpeza perceptual,
+não uma reprodução exata do espectro do hardware/mGBA.
+
+**F** alterna três perfis: `clean` (padrão), `filter` (0.6.5) e `raw`.
+A comparação permite escolher sem baixar o volume ou alterar a ROM.
+
 ## 0.6.5 — Filtro de reconstrução de saída (alpha)
 
 Uma comparação do mesmo trecho alinhado por correlação (sem salvar áudio)
@@ -144,7 +170,8 @@ Referências: [AGB Programming Manual, Direct Sound](https://mutantstargoat.com/
 | 0.6.3 (alpha entregue) | Captura e reprodução SDL3 | Áudio do core consumido pela interface em fila limitada; pausa, avanço e troca de ROM não reproduzem amostras antigas; ausência de SDL não impede testes headless |
 | 0.6.4 (alpha) | PWM/DAC variável e reamostragem | Quatro modos e bias/clipping, teste de transição e captura determinística |
 | 0.6.5 (alpha) | Filtro de saída e A/B | DC, passband, rejeição de altas frequências, estéreo e reset testados |
-| 0.6.6 (próximo) | Audio Explorer e WAV | Inspecionar A/B e mix, forma de onda, duração/taxa conhecidas, reproduzir/pausar/loop e exportar captura local; validar cabeçalho WAV e número de amostras |
+| 0.6.6 (alpha) | Filtro adaptativo de saída | Taxas independentes/cascata, passband e rejeição de imagens |
+| 0.6.7 (próximo) | Audio Explorer e WAV | Inspecionar A/B e mix, forma de onda, duração/taxa conhecidas, reproduzir/pausar/loop e exportar captura local; validar cabeçalho WAV e número de amostras |
 | 0.6.x | PSG e recursos | Implementar e testar canais de pulso, onda e ruído conforme documentação técnica; mostrar origem de amostra apenas quando houver evidência. A proveniência causal completa fica para 0.7 |
 
 ## Arquitetura proposta
@@ -163,7 +190,7 @@ Experimentos de Player Discovery nunca devem alimentar a fila de reprodução do
 Studio, gravar arquivos nem duplicar eventos do estado real. Captura, inspeção e
 exportação são operações explícitas; ferramentas de leitura não modificam o jogo.
 
-## Próximo passo: Audio Explorer 0.6.6 e PSG
+## Próximo passo: Audio Explorer 0.6.7 e PSG
 
 Expor a janela de eventos e o PCM no Studio para inspeção e captura local:
 formas de onda, canais A/B, mix, duração, taxa de amostragem e exportação WAV.

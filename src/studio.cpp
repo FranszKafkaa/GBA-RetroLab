@@ -308,7 +308,7 @@ void studio(std::string path, const char* vectors, bool smoke, bool inspect, boo
                  std::to_string(machine->bus.video().frames());
         title += "   |   W " + std::string(ratios[unsigned(aspect)]);
         title += "   |   Y Audio " + std::string(!audio.available() ? "unavailable" : muted ? "muted" : audio.buffering() ? "buffering" : audio.active() ? "on" : "paused");
-        title += audio.filter_enabled() ? "   F filter" : "   F raw";
+        title += "   F " + std::string(audio.filter_name());
         if (audio.underruns())
             title += " (underruns: " + std::to_string(audio.underruns()) + ")";
         title += "   |   " + (status.empty()

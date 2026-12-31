@@ -6,10 +6,12 @@ namespace retro {
 // Owns the host stream; the core only sees an emulated PCM buffer.
 class StudioAudio {
     SDL_AudioStream* stream_{};
-    bool active_{}, playing_{}, filter_enabled_{true};
+    bool active_{}, playing_{};
+    unsigned filter_mode_{}; // clean, filter, raw
     unsigned underruns_{};
     PlaybackFilter filter_;
-    std::vector<PcmFrame> filtered_;
+    SourceFilter source_filter_;
+    std::vector<PcmFrame> filtered_, cleaned_;
     void fail(Bus& bus);
     friend void studio_audio_test(bool audible);
 
@@ -22,8 +24,11 @@ class StudioAudio {
     bool active() const { return active_; }
     bool buffering() const { return active_ && !playing_; }
     unsigned underruns() const { return underruns_; }
-    bool filter_enabled() const { return filter_enabled_; }
-    void toggle_filter() { filter_enabled_ = !filter_enabled_; }
+    const char* filter_name() const {
+        constexpr const char* names[]{"clean", "filter", "raw"};
+        return names[filter_mode_];
+    }
+    void toggle_filter() { filter_mode_ = (filter_mode_ + 1) % 3; }
     void update(Bus& bus, bool play);
     void reset(Bus& bus);
     unsigned submit(Bus& bus);

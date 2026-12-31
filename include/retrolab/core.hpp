@@ -67,6 +67,7 @@ class Bus {
     uint8_t fifo_sample(unsigned index) const {
         return fifo_.at(index).sample;
     }
+    unsigned direct_sound_rate() const; // highest routed active FIFO timer rate
     // Optional observation buffer; capture never changes emulated state.
     void set_direct_sound_capture(bool enabled);
     void clear_direct_sound_events();

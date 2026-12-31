@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <iostream>
 #include <stdexcept>
+#include <string_view>
 
 namespace retro {
 namespace {
@@ -38,7 +39,9 @@ void StudioAudio::fail(Bus& bus) {
 void StudioAudio::reset(Bus& bus) {
     bus.set_pcm_capture(false);
     filter_.reset();
+    source_filter_.reset();
     filtered_.clear();
+    cleaned_.clear();
     active_ = playing_ = false;
     if (stream_ && (!SDL_PauseAudioStreamDevice(stream_) || !SDL_ClearAudioStream(stream_)))
         fail(bus);
@@ -67,7 +70,9 @@ unsigned StudioAudio::submit(Bus& bus) {
         // late data or silently treating missing PCM as continuous sound.
         bus.clear_pcm_frames();
         filter_.reset();
+        source_filter_.reset();
         filtered_.clear();
+        cleaned_.clear();
         playing_ = false;
         if (!SDL_PauseAudioStreamDevice(stream_) || !SDL_ClearAudioStream(stream_))
             fail(bus);
@@ -97,13 +102,19 @@ unsigned StudioAudio::submit(Bus& bus) {
             ++underruns_;
         playing_ = false;
         filter_.reset();
+        source_filter_.reset();
         queued = 0;
     }
     filtered_.resize(frames.size());
     std::transform(frames.begin(), frames.end(), filtered_.begin(),
                    [&](PcmFrame sample) { return filter_.process(sample); });
-    // Keep the filter warm in raw mode, allowing an immediate A/B check.
-    const PcmFrame* output = filter_enabled_ ? filtered_.data() : frames.data();
+    source_filter_.set_source_rate(bus.direct_sound_rate());
+    cleaned_.resize(frames.size());
+    std::transform(filtered_.begin(), filtered_.end(), cleaned_.begin(),
+                   [&](PcmFrame sample) { return source_filter_.process(sample); });
+    // Keep all filter states warm in raw mode for immediate comparison.
+    const PcmFrame* output = filter_mode_ == 0 ? cleaned_.data()
+                             : filter_mode_ == 1 ? filtered_.data() : frames.data();
     if (!SDL_PutAudioStreamData(stream_, output, bytes)) {
         fail(bus);
         return 0;
@@ -179,7 +190,10 @@ void studio_audio_test(bool audible) {
     }
     output.reset(bus);
     output.toggle_filter();
-    if (output.filter_enabled())
+    if (std::string_view(output.filter_name()) != "filter")
+        throw std::runtime_error("Original playback filter toggle failed");
+    output.toggle_filter();
+    if (std::string_view(output.filter_name()) != "raw")
         throw std::runtime_error("Raw playback toggle failed");
     bus.advance(512);
     if (output.active() || !bus.pcm_frames().empty())

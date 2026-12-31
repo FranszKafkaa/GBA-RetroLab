@@ -314,6 +314,46 @@ void playback_filter_rejects_dc_and_images() {
     filter.reset();
     CHECK(filter.process({-2000, 3000}) == first);
 }
+void source_filter_follows_timer_and_rejects_images() {
+    Bus bus({0, 0, 0, 0});
+    write(bus, 0x84, 0x80);
+    write(bus, 0x82, 0x0304);
+    start_timer(bus, 0, 65536 - 1596);
+    CHECK(bus.direct_sound_rate() == 10512);
+    write(bus, 0x82, 0x730c); // both routed, B uses timer 1
+    start_timer(bus, 1, 65536 - 512);
+    CHECK(bus.direct_sound_rate() == 32768);
+    start_timer(bus, 1, 65536 - 2, 0x84); // B cascades timer 0
+    write(bus, 0x82, 0x7008);
+    CHECK(bus.direct_sound_rate() == 5256);
+    write(bus, 0x84, 0);
+    CHECK(bus.direct_sound_rate() == 0);
+
+    SourceFilter filter;
+    auto response = [&](unsigned rate, double frequency) {
+        filter.reset();
+        filter.set_source_rate(rate);
+        double in_power = 0, out_power = 0;
+        for (int i = 0; i < 8192; ++i) {
+            auto sample = int16_t(10000 * std::sin(2 * std::numbers::pi * frequency * i /
+                                                   PcmFrame::sample_rate));
+            auto y = filter.process({sample, 0});
+            CHECK(y.right == 0);
+            if (i >= 1024) {
+                in_power += double(sample) * sample;
+                out_power += double(y.left) * y.left;
+            }
+        }
+        return std::sqrt(out_power / in_power);
+    };
+    CHECK(response(10512, 4000) > 0.95);
+    CHECK(response(10512, 6512) < 0.55);
+    CHECK(response(10512, 10512) < 0.05);
+    CHECK(response(32768, 6512) > 0.99); // do not suppress valid high-rate content.
+    filter.reset();
+    filter.set_source_rate(0);
+    CHECK(filter.process({123, -456}) == (PcmFrame{123, -456}));
+}
 } // namespace
 
 int main() {
@@ -326,5 +366,6 @@ int main() {
     mixer_fifo_at_sampling_edge();
     pwm_modes_and_bias();
     playback_filter_rejects_dc_and_images();
+    source_filter_follows_timer_and_rejects_images();
     std::cout << "direct sound tests passed\n";
 }
