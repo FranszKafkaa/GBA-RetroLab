@@ -1,5 +1,6 @@
 #include "internal/panel.hpp"
 #include "internal/studio_keys.hpp"
+#include "internal/studio_audio.hpp"
 #include <SDL3/SDL.h>
 #include <algorithm>
 #include <filesystem>
@@ -112,6 +113,8 @@ void studio(std::string path, const char* vectors, bool smoke, bool inspect, boo
     require(texture);
     require(SDL_SetTextureScaleMode(texture, SDL_SCALEMODE_NEAREST));
     auto machine = std::make_unique<Machine>(path, vectors);
+    StudioAudio audio(!smoke && !inspect);
+    bool muted = false;
     Panel panel;
     auto initialize_discovery_cache = [&] {
         if (smoke || inspect)
@@ -185,6 +188,10 @@ void studio(std::string path, const char* vectors, bool smoke, bool inspect, boo
                 panel.ramOpen = panel.playerOpen = true;
                 continue;
             }
+            if (e.key.key == SDLK_Y) {
+                muted = !muted;
+                continue;
+            }
             if (e.key.key == SDLK_I) {
                 toggle();
                 continue;
@@ -248,6 +255,7 @@ void studio(std::string path, const char* vectors, bool smoke, bool inspect, boo
                 next = path;
             if (!next.empty()) {
                 machine = std::make_unique<Machine>(next, vectors);
+                audio.reset(machine->bus);
                 initialize_discovery_cache();
                 panel.reset_for_rom(restart);
                 if (panel.tracking)
@@ -257,6 +265,7 @@ void studio(std::string path, const char* vectors, bool smoke, bool inspect, boo
                 status.clear();
                 pixels.fill(0);
             }
+            audio.update(machine->bus, !paused && !muted && speed == 2 && !step && !instruction);
             if (!paused || step || instruction) {
                 machine->bus.set_keys(read_gba_buttons());
                 if (instruction) {
@@ -277,6 +286,10 @@ void studio(std::string path, const char* vectors, bool smoke, bool inspect, boo
             paused = true;
             status = err.what();
         }
+        // Breakpoints, exceptions, ROM changes, pause and non-native speed
+        // must never leave queued sound from a previous emulated state.
+        audio.update(machine->bus, !paused && !muted && speed == 2);
+        audio.submit(machine->bus);
         bool refresh = paused && panel.visible && panel.ramOpen && !panel.manualScan;
         machine->detector.update(machine->bus, machine->cpu.state,
                                  !inspect && !smoke && (!paused || refresh), refresh);
@@ -290,6 +303,9 @@ void studio(std::string path, const char* vectors, bool smoke, bool inspect, boo
         title += "   |   " + std::string(paused ? "Paused" : labels[speed]) + "   #" +
                  std::to_string(machine->bus.video().frames());
         title += "   |   W " + std::string(ratios[unsigned(aspect)]);
+        title += "   |   Y Audio " + std::string(!audio.available() ? "unavailable" : muted ? "muted" : audio.buffering() ? "buffering" : audio.active() ? "on" : "paused");
+        if (audio.underruns())
+            title += " (underruns: " + std::to_string(audio.underruns()) + ")";
         title += "   |   " + (status.empty()
                                   ? "I Debug   O Open   Space Pause   N Step   +/- Speed   K PNG"
                                   : status);
@@ -440,6 +456,12 @@ int main(int argc, char** argv) {
             Pixels pixels;
             copy_rgb_frame(m, pixels, aspect);
             save(pixels, argv[3], aspect);
+            return 0;
+        }
+        if (argc == 2 && (std::string_view(argv[1]) == "--audio-test" ||
+                          std::string_view(argv[1]) == "--audio-smoke")) {
+            studio_audio_test(std::string_view(argv[1]) == "--audio-test");
+            SDL_Quit();
             return 0;
         }
         bool smoke = argc == 2 && std::string_view(argv[1]) == "--smoke";

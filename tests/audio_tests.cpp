@@ -166,6 +166,70 @@ void bounded_capture_and_snapshot() {
     bus.advance(1);
     CHECK(bus.direct_sound_events().size() == 1);
 }
+// The fixed host PCM grid is one frame per 512 emulated clocks. Routing
+// and gain changes take effect at their MMIO write, not the end of a frame.
+std::vector<PcmFrame> pcm(const Bus& bus) {
+    auto samples = bus.pcm_frames();
+    return {samples.begin(), samples.end()};
+}
+void mixer_routing_and_timing() {
+    Bus bus({0, 0, 0, 0});
+    write(bus, 0x84, 0x80);
+    // A full gain left, B half gain right; both using timer 0.
+    write(bus, 0x82, 0x1204);
+    write(bus, 0xa0, 0x80808080, 4);
+    write(bus, 0xa4, 0x7f7f7f7f, 4);
+    start_timer(bus, 0, 65536 - 128);
+    bus.set_pcm_capture(true);
+    Bus fine = bus;
+    bus.advance(2048);
+    for (unsigned i = 0; i < 2048; ++i)
+        fine.advance(1);
+    CHECK(pcm(bus) == pcm(fine));
+    CHECK(bus.pcm_frames().size() == 4);
+    for (const auto& frame : bus.pcm_frames()) {
+        CHECK(frame.left == -16384 && frame.right == 8128);
+    }
+    bus.clear_pcm_frames();
+    // Route both at full gain to both sides; A=-128 and B=127 -> -128.
+    write(bus, 0x82, 0x330c);
+    bus.advance(512);
+    CHECK(bus.pcm_frames().size() == 1);
+    CHECK(bus.pcm_frames().front() == (PcmFrame{-128, -128}));
+    bus.clear_pcm_frames();
+    write(bus, 0x84, 0);
+    bus.advance(1024);
+    CHECK(bus.pcm_frames().size() == 2);
+    for (auto frame : bus.pcm_frames())
+        CHECK(frame == PcmFrame{});
+    // Snapshot capture is isolated, and disabling it doesn't change time.
+    Bus copy = bus;
+    copy.set_pcm_capture(false);
+    copy.advance(1024);
+    CHECK(copy.pcm_frames().empty() && bus.pcm_frames().size() == 2);
+}
+void mixer_fifo_at_sampling_edge() {
+    Bus bus({0, 0, 0, 0});
+    write(bus, 0x84, 0x80);
+    write(bus, 0x82, 0x0304);
+    write(bus, 0xa0, 0x04030201, 4);
+    // Align timer start with a global PCM boundary. Every timer overflow
+    // lands on a PCM frame; the new FIFO sample must be mixed first.
+    bus.advance(511 - bus.cycles() % 512);
+    start_timer(bus, 0, 65536 - 512);
+    CHECK(bus.cycles() % 512 == 0);
+    bus.set_pcm_capture(true);
+    bus.advance(2048);
+    CHECK(bus.pcm_frames().size() == 4);
+    for (unsigned i = 0; i < 4; ++i)
+        CHECK(bus.pcm_frames()[i] == (PcmFrame{int16_t((i + 1) * 128), int16_t((i + 1) * 128)}));
+    bus.clear_pcm_frames();
+    bus.advance(512 * (PcmFrame::capture_limit + 2));
+    CHECK(bus.pcm_frames().size() == PcmFrame::capture_limit);
+    CHECK(bus.dropped_pcm_frames() == 2);
+    bus.clear_pcm_frames();
+    CHECK(bus.dropped_pcm_frames() == 0 && bus.pcm_frames().empty());
+}
 } // namespace
 
 int main() {
@@ -174,5 +238,7 @@ int main() {
     simultaneous_timer_order();
     dma_refill_threshold();
     bounded_capture_and_snapshot();
+    mixer_routing_and_timing();
+    mixer_fifo_at_sampling_edge();
     std::cout << "direct sound tests passed\n";
 }

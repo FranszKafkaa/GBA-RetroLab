@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(RetroLab VERSION 0.6.1 LANGUAGES CXX)
+project(RetroLab VERSION 0.6.3 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -69,6 +69,7 @@ if(RETROLAB_STUDIO)
   if(SDL3_FOUND)
     add_executable(retrolab_studio
       src/studio.cpp
+      src/studio_audio.cpp
       src/panel.cpp
       src/panel_ram.cpp
       src/panel_coverage.cpp
@@ -78,6 +79,8 @@ if(RETROLAB_STUDIO)
       add_test(NAME png COMMAND retrolab_studio --png --demo sunset.png)
       add_test(NAME studio COMMAND retrolab_studio --smoke)
       add_test(NAME debugger_ui COMMAND retrolab_studio --debug-shot)
+      add_test(NAME studio_audio COMMAND retrolab_studio --audio-smoke)
+      set_tests_properties(studio_audio PROPERTIES ENVIRONMENT "SDL_AUDIODRIVER=dummy" TIMEOUT 10)
       set_tests_properties(studio debugger_ui PROPERTIES ENVIRONMENT "SDL_VIDEODRIVER=dummy;SDL_RENDER_DRIVER=software" TIMEOUT 10)
     endif()
   else()

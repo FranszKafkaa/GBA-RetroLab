@@ -68,6 +68,7 @@ struct Trial {
         : storage(std::make_unique<Bus>(base)), bus(*storage), cpu(bus) {
         bus.set_trace(sink);
         bus.set_direct_sound_capture(false);
+        bus.set_pcm_capture(false);
         cpu.state = state;
     }
     void run(unsigned keys, int frames) {

@@ -94,7 +94,7 @@ void Bus::tick_timers(unsigned clocks) {
         timer.count = total;
     }
 
-    if (!direct_sound_capture_) {
+    if (!direct_sound_capture_ && !pcm_capture_) {
         // The held sample, occupancy and pending DMA request are identical
         // when nobody needs the individual intermediate events.
         for (unsigned i = 0; i < sound.size(); ++i)
@@ -102,12 +102,22 @@ void Bus::tick_timers(unsigned clocks) {
                 clock_fifo(i, sound[i].count, cycles_ + sound[i].first);
         return;
     }
-    // Merge the two ordered schedules. Timer 0 precedes timer 1 on a tie;
-    // within one timer, FIFO A precedes FIFO B.
-    while (sound[0].count || sound[1].count) {
+    // Merge FIFO overflows and the PCM sampling grid in chronological order.
+    // At a tie, both timer events precede the output frame (new held sample).
+    const uint64_t end_cycle = cycles_ + clocks;
+    while (sound[0].count || sound[1].count ||
+           (pcm_capture_ && next_pcm_cycle_ <= end_cycle)) {
+        const bool have_sound = sound[0].count || sound[1].count;
         unsigned i = !sound[0].count || (sound[1].count && sound[1].first < sound[0].first);
         auto& next = sound[i];
-        clock_fifo(i, 1, cycles_ + next.first);
+        const uint64_t sound_cycle = cycles_ + next.first;
+        if (pcm_capture_ && next_pcm_cycle_ <= end_cycle &&
+            (!have_sound || next_pcm_cycle_ < sound_cycle)) {
+            mix_pcm_frame();
+            next_pcm_cycle_ += PcmFrame::cycles_per_frame;
+            continue;
+        }
+        clock_fifo(i, 1, sound_cycle);
         --next.count;
         next.first += next.period;
     }

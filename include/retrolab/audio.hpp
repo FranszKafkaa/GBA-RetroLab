@@ -14,4 +14,12 @@ struct DirectSoundEvent {
     bool underflow{}, refill_requested{};
     bool operator==(const DirectSoundEvent&) const = default;
 };
+// Stereo signed 16-bit PCM on the GBA's default 32768 Hz sampling grid.
+struct PcmFrame {
+    static constexpr unsigned sample_rate = 32768;
+    static constexpr unsigned cycles_per_frame = 512;
+    static constexpr std::size_t capture_limit = 4096;
+    int16_t left{}, right{};
+    bool operator==(const PcmFrame&) const = default;
+};
 } // namespace retro

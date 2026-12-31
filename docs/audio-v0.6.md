@@ -7,6 +7,46 @@ reproduzíveis, sem tornar o core dependente do SDL3. A 0.6 começa pelo Direct 
 (FIFO A/B) e mantém uma fronteira explícita entre áudio observado, dados de origem
 conhecida e formatos desconhecidos.
 
+## 0.6.2 e 0.6.3 entregues (alpha)
+
+O mixer usa a grade de 32.768 Hz (512 ciclos emulados por frame PCM), sem
+relógio do host. Combina os valores retidos A/B, roteamento L/R, ganho de
+50%/100% e master. Estouro de timer no mesmo ciclo de amostragem entra no
+frame antes da mistura. A saída é PCM estéreo assinado de 16 bits, limitada
+à faixa representável. Este modelo Direct Sound ainda não inclui PSG, PWM
+ou filtro analógico, portanto não garante fidelidade completa.
+
+`Bus::set_pcm_capture()` habilita a janela limitada de PCM;
+`pcm_frames()` permite ler e `clear_pcm_frames()` drenar sem alterar o estado
+emulado. O Studio consome a janela por quadro e a envia via `SDL_AudioStream`,
+com limite de aproximadamente 100 ms de áudio pendente. O dispositivo só
+começa após um pré-buffer de 40 ms; após esvaziamento, pausa e recompõe o
+buffer. O título do Studio mostra `buffering` e o contador de underflows
+do host (independente dos underflows das FIFOs emuladas). A captura de PCM é
+desativada nos experimentos de Player Discovery. Pausa, step, breakpoint,
+mute, velocidade diferente de 1x, erro de execução e troca de ROM limpam a fila.
+O SDL não altera o tempo do core e uma falha de dispositivo não impede o vídeo.
+
+### Ouvir e testar
+
+```sh
+./build/cmake/retrolab_studio --audio-test
+./build/cmake/retrolab_studio caminho/para/programa.gba
+```
+
+O primeiro comando toca um bip diagnóstico original gerado por uma FIFO
+emulada, sem ROM externa. A demo visual Sunset é silenciosa. Em jogo, pressione
+**Y** para mute e volte à velocidade 1x para ouvir. O teste CTest `studio_audio`
+usa o driver virtual SDL, passa PCM pelo mesmo caminho de reprodução e valida
+pré-buffer, recuperação após esvaziamento e reset/resume sem depender de alto-falantes. A ROM local Super Mario Advance 2
+produziu 175.793 frames PCM não silenciosos de 230.258 frames amostrados nos
+primeiros 420 quadros de vídeo; somente as métricas foram verificadas, nenhum
+áudio ou ROM foi publicado. Uma nova medição local de 420 quadros encontrou
+zero underflows nas duas FIFOs emuladas, zero descartes de captura e zero
+acionamentos PSG; tempo médio de 6,17 ms por quadro (máximo 6,92 ms, sem
+renderização ou busca de jogador). A saída física depende do dispositivo do
+usuário; a recuperação do SDL não garante ausência de estalos sob sobrecarga.
+
 ## 0.6.1 entregue (alpha)
 
 - [`include/retrolab/audio.hpp`](../include/retrolab/audio.hpp) define
@@ -60,9 +100,9 @@ Referências: [AGB Programming Manual, Direct Sound](https://mutantstargoat.com/
 | Etapa | Entrega | Critério |
 | --- | --- | --- |
 | 0.6.1 (alpha entregue) | Relógio de áudio e eventos Direct Sound A/B | Teste de taxas, timer selecionado, overflow, atraso e DMA; todos os bytes consumidos aparecem na ordem, com tempo emulado, independentemente do tamanho do passo |
-| 0.6.2 (próximo) | Mixer e buffer PCM estéreo do core | Silêncio ao desligar, roteamento e volume conforme registradores, sinal e saturação corretos; saída determinística para a mesma entrada e o mesmo tempo |
-| 0.6.3 | Captura e reprodução SDL3 | Áudio do core consumido pela interface em fila limitada; pausa, avanço e troca de ROM não reproduzem amostras antigas; ausência de SDL não impede testes headless |
-| 0.6.4 | Audio Explorer e WAV | Inspecionar A/B e mix, forma de onda, duração/taxa conhecidas, reproduzir/pausar/loop e exportar captura local; validar cabeçalho WAV e número de amostras |
+| 0.6.2 (alpha entregue) | Mixer e buffer PCM estéreo do core | Silêncio ao desligar, roteamento e volume conforme registradores, sinal e saturação corretos; saída determinística para a mesma entrada e o mesmo tempo |
+| 0.6.3 (alpha entregue) | Captura e reprodução SDL3 | Áudio do core consumido pela interface em fila limitada; pausa, avanço e troca de ROM não reproduzem amostras antigas; ausência de SDL não impede testes headless |
+| 0.6.4 (próximo) | Audio Explorer e WAV | Inspecionar A/B e mix, forma de onda, duração/taxa conhecidas, reproduzir/pausar/loop e exportar captura local; validar cabeçalho WAV e número de amostras |
 | 0.6.x | PSG e recursos | Implementar e testar canais de pulso, onda e ruído conforme documentação técnica; mostrar origem de amostra apenas quando houver evidência. A proveniência causal completa fica para 0.7 |
 
 ## Arquitetura proposta
@@ -81,14 +121,12 @@ Experimentos de Player Discovery nunca devem alimentar a fila de reprodução do
 Studio, gravar arquivos nem duplicar eventos do estado real. Captura, inspeção e
 exportação são operações explícitas; ferramentas de leitura não modificam o jogo.
 
-## Próximo passo: mixer 0.6.2
+## Próximo passo: Audio Explorer 0.6.4 e PSG
 
-Definir um formato PCM estéreo de saída e sua fase no relógio emulado, usando
-os valores retidos dos canais A/B e os controles de volume, roteamento e master.
-Processar alterações de registradores nos seus instantes emulados, sem acoplar
-SDL ao core. Escrever testes de sinal, ganho, saturação, silêncio, taxa de
-amostragem e invariância a tamanhos diferentes de avanço. Só depois conectar
-a reprodução SDL3 e a captura WAV. Não distribuir áudio de jogos comerciais.
+Expor a janela de eventos e o PCM no Studio para inspeção e captura local:
+formas de onda, canais A/B, mix, duração, taxa de amostragem e exportação WAV.
+Depois implementar os quatro canais PSG com testes de temporização, envoltória,
+varredura, onda e ruído. Não distribuir áudio de jogos comerciais.
 
 Os marcos posteriores de 0.7 (proveniência), 0.8 (replay) e 0.9 (RetroMod) devem se
 beneficiar dos mesmos eventos determinísticos, sem antecipar suas implementações.

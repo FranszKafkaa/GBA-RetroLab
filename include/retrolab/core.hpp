@@ -76,6 +76,14 @@ class Bus {
     uint64_t dropped_direct_sound_events() const {
         return dropped_direct_sound_events_;
     }
+    void set_pcm_capture(bool enabled);
+    void clear_pcm_frames();
+    std::span<const PcmFrame> pcm_frames() const {
+        return pcm_frames_;
+    }
+    uint64_t dropped_pcm_frames() const {
+        return dropped_pcm_frames_;
+    }
     explicit Bus(std::vector<uint8_t> rom, TraceSink* trace = nullptr);
     uint32_t read(uint32_t address, uint8_t width, AccessKind kind, uint32_t pc,
                   uint64_t instruction);
@@ -126,6 +134,10 @@ class Bus {
     bool direct_sound_capture_{};
     std::vector<DirectSoundEvent> direct_sound_events_;
     uint64_t dropped_direct_sound_events_{};
+    bool pcm_capture_{};
+    std::vector<PcmFrame> pcm_frames_;
+    uint64_t next_pcm_cycle_{}, dropped_pcm_frames_{};
+    void mix_pcm_frame();
     void clock_fifo(unsigned timer, unsigned overflows, uint64_t cycle);
     void run_dma(int channel, uint32_t pc, uint64_t instruction);
     std::array<Timer, 4> timers_{};

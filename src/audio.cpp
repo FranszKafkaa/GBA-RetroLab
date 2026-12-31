@@ -11,6 +11,36 @@ void Bus::clear_direct_sound_events() {
     dropped_direct_sound_events_ = 0;
 }
 
+void Bus::set_pcm_capture(bool enabled) {
+    pcm_capture_ = enabled;
+    clear_pcm_frames();
+    // Align output to the same global clock grid, also after a pause.
+    next_pcm_cycle_ = cycles_ + PcmFrame::cycles_per_frame - cycles_ % PcmFrame::cycles_per_frame;
+}
+void Bus::clear_pcm_frames() {
+    pcm_frames_.clear();
+    dropped_pcm_frames_ = 0;
+}
+void Bus::mix_pcm_frame() {
+    if (pcm_frames_.size() == PcmFrame::capture_limit) {
+        ++dropped_pcm_frames_;
+        return;
+    }
+    int left = 0, right = 0;
+    if (sound_master_) {
+        for (unsigned i = 0; i < fifo_.size(); ++i) {
+            const int gain = (sound_control_ & (1u << (2 + i))) ? 128 : 64;
+            const int sample = int8_t(fifo_[i].sample) * gain;
+            if (sound_control_ & (1u << (8 + 4 * i)))
+                right += sample;
+            if (sound_control_ & (1u << (9 + 4 * i)))
+                left += sample;
+        }
+    }
+    pcm_frames_.push_back({int16_t(std::clamp(left, -32768, 32767)),
+                           int16_t(std::clamp(right, -32768, 32767))});
+}
+
 void Bus::clock_fifo(unsigned timer, unsigned overflows, uint64_t cycle) {
     for (unsigned i = 0; i < fifo_.size(); ++i) {
         if (((sound_control_ >> (10 + 4 * i)) & 1) != timer)

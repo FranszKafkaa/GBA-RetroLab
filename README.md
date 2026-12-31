@@ -6,7 +6,7 @@
 
 **Explore o Game Boy Advance por dentro. Um emulador escrito do zero para quem quer entender jogos, não apenas executá-los.**
 
-`C++23` · `SDL3` · `ARM7TDMI` · `v0.6.1-alpha`
+`C++23` · `SDL3` · `ARM7TDMI` · `v0.6.3-alpha`
 
 [O que é](#o-que-é-o-retrolab) · [Recursos](#recursos) · [Começar](#começar) · [Arquitetura](#arquitetura) · [Roadmap](#roadmap)
 
@@ -34,7 +34,8 @@ Imagine poder pausar um jogo, seguir as instruções ARM/THUMB que ele executa, 
 | **RetroTrace / debugger** | Pausar, avançar uma instrução ou quadro, ver registradores, disassembly, breakpoint e acessos observados. | Disponível |
 | **Resource Explorer** | Inspecionar o mapa de cobertura de ROM, bytes, transferências DMA e prévias gráficas. | Disponível, parcial |
 | **Automatic Player Discovery** | Detectar candidatos a coordenadas X/Y e rastrear os PCs que leem e escrevem na RAM. | Experimental |
-| **Direct Sound / FIFO** | API headless para observar amostras PCM de 8 bits, ciclos, timers, nível da FIFO e requisições DMA. Ainda sem mixer/reprodução. | Experimental (0.6.1) |
+| **Direct Sound / FIFO** | Eventos PCM de 8 bits, ciclos, timers, nível da FIFO e requisições DMA. | Experimental |
+| **Áudio Direct Sound** | Mixer estéreo, reprodução SDL3 a 1x e mute com Y; PSG ainda pendente. | Experimental (0.6.3) |
 | **Busca manual de RAM** | Comparar amostras, filtrar valores e acompanhar endereços. | Disponível |
 | **Sprite e tile viewer** | Explorar sprites OAM, ampliar recursos e interpretar bytes com paletas e formatos gráficos. | Disponível |
 | **Widescreen nativo** | Alternar entre 3:2, 16:10 e 16:9 usando dados de vídeo emulados, sem esticar a imagem central. | Experimental |
@@ -101,7 +102,13 @@ ctest --test-dir build/cmake --output-on-failure
 ./build/cmake/retrolab_studio
 ```
 
-O último comando abre a demo Sunset; não é necessário fornecer uma ROM para experimentar o Studio.
+O último comando abre a demo Sunset; não é necessário fornecer uma ROM para experimentar o Studio. A Sunset é silenciosa. Para verificar a saída de som com um bip original de diagnóstico, use:
+
+```sh
+./build/cmake/retrolab_studio --audio-test
+```
+
+Abra sua ROM normalmente para ouvir o áudio Direct Sound emulado. O Studio reproduz áudio em velocidade 1x e limpa a fila ao pausar, trocar de ROM ou entrar no debugger.
 
 Para executar uma ROM fornecida por você ou exportar uma imagem:
 
@@ -126,6 +133,7 @@ Também é possível abrir um arquivo com **O** ou arrastá-lo para a janela.
 | **O** | Abrir ROM |
 | **W** | Alternar 3:2, 16:10 e 16:9 |
 | **K** | Capturar PNG |
+| **Y** | Ligar/desligar o áudio Direct Sound |
 | **Q** | Alternar entre objetos detectados |
 | **Tab** | Alternar descoberta automática e busca manual de RAM |
 | **M** | Alternar galeria de sprites e prévia de ROM |
@@ -185,7 +193,7 @@ Se você quer compreender ou contribuir com o código, comece pelo **[guia de le
 
 ## Validação
 
-O RetroLab usa programas sintéticos originais, casos de CPU, barramento, periféricos, pixel rendering, debugger e descoberta automática. A validação local da v0.6.1 em 31/12/2026 no macOS aprovou os 11 testes do CTest com Studio e os 8 testes headless com AddressSanitizer e UndefinedBehaviorSanitizer. O workflow de CI executa a suíte headless sem SDL, ROM comercial ou BIOS.
+O RetroLab usa programas sintéticos originais, casos de CPU, barramento, periféricos, pixel rendering, debugger e descoberta automática. A validação local da v0.6.3 em 31/12/2026 no macOS aprovou os 12 testes do CTest com Studio. A suíte headless inclui o mixer e a temporização Direct Sound. O workflow de CI executa a suíte headless sem SDL, ROM comercial ou BIOS.
 
 O detector é testado com coordenadas independentes, coordenadas acopladas, escritas condicionais a direções e formatos de ponto fixo alternativos. Existe ainda um replay opcional usando uma ROM local fornecida pelo usuário, sem uma tabela prévia de endereços.
 
@@ -201,8 +209,10 @@ Esses resultados não significam compatibilidade total com o catálogo de GBA. A
 | v0.5.1 | Viewports widescreen nativos | Alpha |
 | v0.5.2 | Descoberta automática, busca manual de RAM, testes de causalidade e refatoração de legibilidade | Alpha |
 | v0.5.3 | Descoberta por todos os inputs, teste top-down e fechamento da série 0.5 | Alpha |
-| v0.6.1 | Eventos Direct Sound A/B, temporização e captura limitada | Alpha atual |
-| v0.6.2–0.6.x | Mixer, reprodução de áudio e Audio Explorer | [Próximas etapas](docs/audio-v0.6.md) |
+| v0.6.1 | Eventos Direct Sound A/B, temporização e captura limitada | Alpha |
+| v0.6.2 | Mixer PCM estéreo do core | Alpha |
+| v0.6.3 | Reprodução SDL3 e mute | Alpha atual |
+| v0.6.4–0.6.x | Audio Explorer, captura WAV e canais PSG | [Próximas etapas](docs/audio-v0.6.md) |
 | v0.7 | Proveniência: rastrear ROM → RAM → VRAM → pixel | Planejado |
 | v0.8 | RetroTrace temporal: snapshots e replay determinístico | Planejado |
 | v0.9 | RetroMod: criar, testar e compartilhar mods para GBA (sprites, paletas, dados e patches de ROM) | Planejado |
@@ -215,7 +225,7 @@ A prioridade é aprender, preservar a arquitetura e aumentar a precisão com tes
 - Boot completo, precisão temporal de hardware e compatibilidade com jogos comerciais ainda não estão garantidos.
 - A BIOS não é distribuída. Algumas rotinas têm implementação aproximada; `--vectors` permite usar uma imagem local.
 - A EEPROM atualmente usa memória temporária; reiniciar ou fechar o Studio pode descartar o progresso.
-- O core registra eventos de áudio Direct Sound, mas ainda não reproduz áudio. Mixer, canais PSG, saves persistentes, rastreamento causal completo, criação de mods, recompilação e netplay ainda não estão implementados.
+- Reprodução Direct Sound é experimental (A/B); canais PSG, exportação WAV, saves persistentes, rastreamento causal completo, criação de mods, recompilação e netplay ainda não estão implementados.
 
 O repositório contém o código, a documentação, demos originais e testes; nenhuma ROM comercial, BIOS ou arquivo de save é distribuído.
 

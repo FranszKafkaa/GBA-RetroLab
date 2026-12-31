@@ -17,22 +17,24 @@ Core must not depend on a GUI, compiler backend or netplay. Trace sinks observe 
 | [0.5.1 (alpha)](widescreen.md) | Native 16:10 and 16:9 viewports | Preserve the original 240 x 160 center and switch with W while paused |
 | [0.5.2 (alpha)](debug-v0.5.md#player-ram) | Automatic player discovery, manual RAM search and readability refactor | Independent input trials, RAM perturbations on cloned machines, PC evidence, revalidated per-ROM cache, coupled-axis rejection, alternative fixed-point widths and blind replay |
 | [0.5.3 (alpha)](release-v0.5.3.md) | Close 0.5: alternate-input coordinate discovery and regression validation | Original conditional-write top-down fixture passes; local platformer replay matches 0.5.2; headless and Studio suites pass; actor attributes beyond position remain hypotheses |
-| [0.6.1 (current alpha)](audio-v0.6.md#061-entregue-alpha) | Direct Sound observation and FIFO timing | Timestamp every observed sample; independent/cascaded timers, DMA requests, bounded capture and isolated snapshots tested |
-| [0.6.2–0.6.x (next)](audio-v0.6.md) | Mixer, audio playback and sample inspection | Deterministic stereo PCM, SDL3 playback, WAV export; unknown source metadata stays unknown |
+| [0.6.1 (alpha)](audio-v0.6.md#061-entregue-alpha) | Direct Sound observation and FIFO timing | Timestamp every observed sample; independent/cascaded timers, DMA requests, bounded capture and isolated snapshots tested |
+| [0.6.2 (alpha)](audio-v0.6.md) | Direct Sound stereo PCM mixer | Deterministic sampling grid, gain, routing, silence and bounded PCM buffer |
+| [0.6.3 (current alpha)](audio-v0.6.md) | SDL3 audio playback | Submit nonzero PCM, stop/clear on pause or mute, resume at 1x; dummy audio smoke passes |
+| [0.6.4–0.6.x (next)](audio-v0.6.md) | Audio Explorer, PSG, WAV export | Inspect sample metadata, waveform and playback; four PSG channels tested |
 | 0.7 | Provenance | Direct DMA/copy and known decompression tracking, clickable ROM -> RAM -> VRAM -> pixel chain |
 | 0.8 | Time travel | Restore and replay produce matching full-state hashes |
 | 0.9 | RetroMod: mod creation and testing | Edit graphics and game data, preview changes in Studio, apply and revert a patch on a user-supplied ROM, and export IPS/BPS without distributing the original ROM |
 | Later | Recompiler, netplay | Differential function tests; reproducible synchronized sessions |
 
-## Current baseline (0.6.1-alpha, 2026-12-31)
+## Current baseline (0.6.3-alpha, 2026-12-31)
 
 - **Core:** original C++23 ARM/THUMB interpreter, bus, MMIO, timers, DMA, IRQ and approximate BIOS routines; SDL3 is optional.
 - **Studio:** PPU modes 0–5, sprite/tile/palette inspection, ROM coverage and DMA associations, disassembly, single execution breakpoint, instruction/frame stepping, native 3:2, 16:10 and 16:9 viewports and PNG capture.
 - **Player RAM:** automatic experiments on cloned machine state, independent X/Y validation, fixed-point and alternate-input fallbacks, read/write PC evidence, per-ROM cache revalidation and manual scan with sprite movement matching. Coordinates can be confirmed; other actor attributes remain hypotheses until causally verified. No universal detection guarantee.
 - **Maintainability:** CPU decoding, hardware/MMIO, rendering, debugger, discovery experiments/session and Studio panels are separated; see [code reading guide](leitura-do-codigo.md).
-- **Direct Sound:** timestamped signed PCM events for FIFO A/B, timer 0/1 and cascades; queue occupancy, underflow and DMA requests exposed. Optional bounded observation, no playback or mixer yet.
-- **Validation:** macOS Studio passed 11/11 CTest tests; headless ASan/UBSan passed 8/8. The optional Mario replay is a separate local test with results matching 0.5.3. GitHub Actions runs the headless suite on pushes and PRs to main.
-- **Outstanding:** broader real-game validation across genres, causal verification of other player attributes, full hardware timing and compatibility, persistent save support, audio playback, complete provenance, temporal replay, mod editing/export, recompilation and netplay.
+- **Direct Sound:** timestamped signed PCM events for FIFO A/B, timer 0/1 and cascades; queue occupancy, underflow and DMA requests exposed. Optional bounded observation, deterministic stereo PCM at 32768 Hz and SDL3 playback; PSG and WAV export remain pending.
+- **Validation:** macOS Studio passed 12/12 CTest tests, including SDL dummy audio submission. The optional Mario replay is a separate local test with results matching 0.5.3. GitHub Actions runs the headless suite on pushes and PRs to main.
+- **Outstanding:** broader real-game validation across genres, causal verification of other player attributes, full hardware timing and compatibility, persistent save support, PSG accuracy and audio resource inspection, complete provenance, temporal replay, mod editing/export, recompilation and netplay.
 
 ## Resource explorer requirements
 
