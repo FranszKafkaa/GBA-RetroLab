@@ -19,6 +19,7 @@ Core must not depend on a GUI, compiler backend or netplay. Trace sinks observe 
 | 0.6 | Audio capture/playback, sample inspection | Play captured PCM independently; WAV export; metadata marks unknown sample rates/sizes |
 | 0.7 | Provenance | Direct DMA/copy and known decompression tracking, clickable ROM -> RAM -> VRAM -> pixel chain |
 | 0.8 | Time travel | Restore and replay produce matching full-state hashes |
+| 0.9 | RetroMod: mod creation and testing | Edit graphics and game data, preview changes in Studio, apply and revert a patch on a user-supplied ROM, and export IPS/BPS without distributing the original ROM |
 | Later | Recompiler, netplay | Differential function tests; reproducible synchronized sessions |
 
 ## Resource explorer requirements
