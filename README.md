@@ -1,83 +1,232 @@
-# RetroLab — GBA Reverse Engineering Workbench
+<div align="center">
 
-**0.5.2-alpha — laboratório ARM7TDMI com descoberta automática de posições, debugger e explorador de recursos.**
+# RetroLab
 
-O produto final é uma ferramenta de engenharia reversa para GBA, não apenas um player. A arquitetura mantém o core independente das ferramentas e da interface gráfica.
+### GBA Reverse Engineering Workbench
 
-Quer entender o projeto antes de mudar o código? Veja o [guia de leitura por módulo](docs/leitura-do-codigo.md).
+**Explore o Game Boy Advance por dentro. Um emulador escrito do zero para quem quer entender jogos, não apenas executá-los.**
 
-## Compilar e executar
+`C++23` · `SDL3` · `ARM7TDMI` · `v0.5.2-alpha`
 
-O núcleo requer C++23 e CMake 3.20+ ou o script de compilação direta. O visualizador e o exportador PNG usam SDL3 3.4+. Não há ROMs comerciais ou BIOS incluídas.
+[O que é](#o-que-é-o-retrolab) · [Recursos](#recursos) · [Começar](#começar) · [Arquitetura](#arquitetura) · [Roadmap](#roadmap)
+
+<img src="docs/images/retrolab-studio.png" alt="Tela real do RetroLab Studio: demo Sunset, registradores ARM, disassembly, mapa da ROM, transferência DMA e inspeção de pixels" width="100%">
+
+*RetroLab Studio em execução, com a demo original Sunset. A seleção no mapa de ROM identifica uma transferência DMA3 da paisagem para a VRAM e permite visualizar os dados no explorador.*
+
+</div>
+
+## O que é o RetroLab?
+
+O RetroLab é um **laboratório interativo de engenharia reversa de Game Boy Advance (GBA)**. O objetivo é oferecer um ambiente em que seja possível executar programas, observar o comportamento do hardware emulado e investigar a relação entre código, memória e os recursos que aparecem na tela.
+
+O projeto parte de um núcleo próprio, escrito em C++23, sem incorporar outro core de emulação. A partir dele, o Studio oferece ferramentas de depuração, inspeção de recursos gráficos e descoberta de variáveis na RAM. A ideia é tornar a investigação de jogos um processo experimental, fundamentado em evidências do que o emulador realmente executou.
+
+**Por que criar um emulador para engenharia reversa?**
+
+Imagine poder pausar um jogo, seguir as instruções ARM/THUMB que ele executa, encontrar onde suas coordenadas estão armazenadas, descobrir quem escreveu naquele endereço e observar quais bytes do cartucho foram usados para desenhar uma imagem. Com a mesma máquina emulada servindo de base para todas essas ferramentas, o RetroLab pode relacionar informações que normalmente seriam analisadas separadamente.
+
+## Recursos
+
+| Recurso | O que permite fazer | Estado |
+| --- | --- | --- |
+| **Emulador GBA** | Executar instruções ARM/THUMB, gerenciar memória, vídeo, timers, DMA e interrupções. | Alpha |
+| **RetroTrace / debugger** | Pausar, avançar uma instrução ou quadro, ver registradores, disassembly, breakpoint e acessos observados. | Disponível |
+| **Resource Explorer** | Inspecionar o mapa de cobertura de ROM, bytes, transferências DMA e prévias gráficas. | Disponível, parcial |
+| **Automatic Player Discovery** | Detectar candidatos a coordenadas X/Y e rastrear os PCs que leem e escrevem na RAM. | Experimental |
+| **Busca manual de RAM** | Comparar amostras, filtrar valores e acompanhar endereços. | Disponível |
+| **Sprite e tile viewer** | Explorar sprites OAM, ampliar recursos e interpretar bytes com paletas e formatos gráficos. | Disponível |
+| **Widescreen nativo** | Alternar entre 3:2, 16:10 e 16:9 usando dados de vídeo emulados, sem esticar a imagem central. | Experimental |
+| **Captura PNG** | Exportar o quadro da PPU na proporção selecionada. | Disponível |
+
+### Debugger e cobertura de ROM
+
+O painel do Studio permite acompanhar registradores da CPU, o CPSR, o endereço da próxima instrução e o código desmontado. Um breakpoint pode interromper a execução no endereço selecionado; um único comando avança uma instrução por vez.
+
+O mapa de cobertura distingue bytes buscados como instruções, lidos pela CPU, transferidos por DMA e ainda não observados. Ao selecionar um bloco, o explorador mostra associações de acesso, bytes e prévias de recursos quando o formato gráfico é conhecido ou informado.
+
+O mapa é construído a partir da execução: regiões nunca observadas permanecem **desconhecidas**. Observar uma leitura, por si só, não prova que um recurso veio daquele endereço. O rastreamento de proveniência completo ainda está no roadmap.
+
+### Descoberta automática do jogador
+
+Como localizar a posição de um personagem sem conhecer previamente o layout de memória do jogo?
+
+O detector acompanha o comportamento da CPU, os objetos gráficos e os controles. Durante a análise, executa pequenos experimentos em cópias isoladas do estado emulado, sem alterar a partida real:
+
+1. Coleta candidatos em EWRAM e IWRAM associados a leituras e escritas.
+2. Compara o movimento dos objetos em experimentos com direções e botões diferentes.
+3. Classifica valores candidatos, considerando coordenadas inteiras e de ponto fixo.
+4. Altera valores em cópias da máquina e verifica se o deslocamento previsto acontece no eixo correspondente, sem movimentar indevidamente o outro eixo.
+5. Exibe a evidência disponível, o endereço encontrado e as instruções de leitura e escrita.
+
+A pontuação `2/2` significa que os dois experimentos de deslocamento foram confirmados; `1/2` indica confirmação parcial. Outras inferências, como velocidade, direção, estado, vida e câmera, são apresentadas como hipóteses quando existe evidência insuficiente.
+
+O mecanismo não depende de uma tabela fixa de endereços por ROM. Mesmo assim, não existe garantia de descoberta universal: jogos podem usar representações diferentes, sprites temporários, planos de fundo, coordenadas acopladas ou código ainda não emulado. A busca manual continua disponível.
+
+[Saiba como interpretar as evidências e usar o Player RAM](docs/debug-v0.5.md#player-ram).
+
+### Um core próprio, observável por design
+
+- **CPU:** ARM7TDMI com execução condicional, ALU, shifts, multiplicações, cargas e stores, branches, transferências múltiplas, modos e exceções.
+- **Barramento:** mapeamento de ROM/RAM, registradores de hardware, espelhos de memória, acesso com tempo emulado e inspeção sem efeitos colaterais.
+- **Hardware:** quatro timers, quatro canais DMA, interrupções, estados de vídeo e funções aproximadas de BIOS.
+- **PPU:** modos 0–5, tiles, sprites, paletas, scroll, transformações afins, janelas, mosaico e efeitos de cor.
+- **Trace:** eventos com PC, endereço, largura, valor, ciclo e identificação do canal DMA, quando aplicável.
+
+## Começar
+
+### Requisitos
+
+- Compilador com suporte a **C++23**.
+- **CMake 3.20+**.
+- **SDL3 3.4+** para a interface gráfica e exportação de PNG.
+
+No macOS, caso ainda não tenha as dependências:
 
 ```sh
+brew install cmake sdl3
+```
+
+### Compilar e executar
+
+```sh
+git clone https://github.com/FranszKafkaa/GBA-RetroLab.git
+cd GBA-RetroLab
+
 cmake -S . -B build/cmake -DCMAKE_BUILD_TYPE=Release
 cmake --build build/cmake -j4
 ctest --test-dir build/cmake --output-on-failure
+
 ./build/cmake/retrolab_studio
-./build/cmake/retrolab_studio --png --demo sunset.png
-./build/cmake/retrolab demo
-./build/cmake/retrolab inspect /path/to/your.gba
-./build/cmake/retrolab run /path/to/your.gba --steps 10
-./build/cmake/retrolab run /path/to/your.gba --steps 100 --vectors /path/to/vectors.bin
 ```
 
-Sem SDL3, o CMake cria apenas os alvos sem janela. Para escolher essa configuração explicitamente use `-DRETROLAB_STUDIO=OFF`.
+O último comando abre a demo Sunset; não é necessário fornecer uma ROM para experimentar o Studio.
 
-Linux/macOS, alternativa direta sem janela e sem CMake:
+Para executar uma ROM fornecida por você ou exportar uma imagem:
+
+```sh
+./build/cmake/retrolab_studio caminho/para/programa.gba
+./build/cmake/retrolab_studio --aspect 16:9 caminho/para/programa.gba
+./build/cmake/retrolab_studio --png --demo sunset.png
+```
+
+Também é possível abrir um arquivo com **O** ou arrastá-lo para a janela.
+
+### Controles
+
+| Tecla | Ação |
+| --- | --- |
+| **I** | Abrir ou fechar o debugger |
+| **D** | Abrir Player RAM e alternar o inspetor de posições/cobertura |
+| **E** | Avançar uma instrução |
+| **N** | Avançar um quadro |
+| **Espaço** | Pausar/continuar |
+| **H** | Suspender ou retomar o trace |
+| **O** | Abrir ROM |
+| **W** | Alternar 3:2, 16:10 e 16:9 |
+| **K** | Capturar PNG |
+| **Q** | Alternar entre objetos detectados |
+| **Tab** | Alternar descoberta automática e busca manual de RAM |
+| **M** | Alternar galeria de sprites e prévia de ROM |
+| **Setas / Z, X / A, S** | Direcional / A, B / L, R do GBA |
+| **Enter / Backspace** | Start / Select |
+
+Os atalhos padrão não dependem de F1–F12, facilitando o uso no Mac. Para os comandos avançados, veja o [guia do debugger](docs/debug-v0.5.md) e os [controles do Studio](docs/video-v0.4.md).
+
+### Linha de comando (sem interface)
+
+```sh
+./build/cmake/retrolab demo
+./build/cmake/retrolab inspect caminho/para/programa.gba
+./build/cmake/retrolab run caminho/para/programa.gba --steps 100
+./build/cmake/retrolab run caminho/para/programa.gba --steps 100 --vectors caminho/para/vetores.bin
+```
+
+Para compilar somente os componentes sem janela, use `-DRETROLAB_STUDIO=OFF`. No Linux/macOS, também há uma alternativa de compilação direta:
 
 ```sh
 ./scripts/test.sh
 SANITIZE=1 ./scripts/test.sh
-# Para selecionar outro compilador:
 CXX=clang++ ./scripts/test.sh
 ```
 
-Em geradores multi-configuração, use `--config Debug`, `ctest -C Debug` e o executável no subdiretório Debug.
+Em geradores multi-configuração, acrescente `--config Debug` à compilação e `-C Debug` ao CTest e use o executável no subdiretório Debug.
 
-Os atalhos padrão do Studio não usam F1–F12, para facilitar o uso no macOS.
+## Arquitetura
 
-## Widescreen nativo — 0.5.1
-
-Pressione **W** para alternar entre 3:2, 16:10 e 16:9, inclusive em pausa. **I** continua abrindo o debugger. **K** salva a imagem na largura selecionada.
-
-```sh
-./build/cmake/retrolab_studio --aspect 16:9 programa.gba
-./build/cmake/retrolab_studio --aspect 16:10 --png programa.gba quadro.png 180
+```mermaid
+flowchart TD
+    Studio["RetroLab Studio · SDL3"] --> Debug["Debugger · Resource Explorer"]
+    CLI["CLI / testes headless"] --> CPU["ARM7TDMI"]
+    Debug --> Trace["Trace · cobertura · descoberta"]
+    CPU --> Bus["Memory Bus · MMIO"]
+    Bus --> Hardware["Timers · DMA · IRQ"]
+    Bus --> Video["PPU · sprites · tiles"]
+    Bus --> Trace
+    Trace -. cópias isoladas .-> Discovery["Experimentos de Player RAM"]
+    Discovery --> Debug
 ```
 
-A PPU mantém os 240 × 160 pixels originais e desenha as laterais a partir da memória de vídeo. Veja [proporções, compatibilidade e testes](docs/widescreen.md).
+O core não depende da interface, do futuro recompilador ou do netplay. A interface usa eventos do barramento e consultas de inspeção para apresentar o estado da máquina.
 
-## Versão 0.5
+| Área | Arquivos de entrada |
+| --- | --- |
+| Decodificação e interpretador ARM/THUMB | [instruction.cpp](src/instruction.cpp), [cpu.cpp](src/cpu.cpp) |
+| Memória e periféricos | [core.cpp](src/core.cpp), [hardware.cpp](src/hardware.cpp), [io.cpp](src/io.cpp), [dma.cpp](src/dma.cpp) |
+| Renderização do GBA | [video.cpp](src/video.cpp), [video_objects.cpp](src/video_objects.cpp) |
+| Debugger e inspeção | [debug.cpp](src/debug.cpp), [ram_search.cpp](src/ram_search.cpp) |
+| Descoberta automática | [discovery.cpp](src/discovery.cpp), [discovery_session.cpp](src/discovery_session.cpp) |
+| Studio | [studio.cpp](src/studio.cpp), [panel.cpp](src/panel.cpp), [panel_ram.cpp](src/panel_ram.cpp), [panel_coverage.cpp](src/panel_coverage.cpp) |
 
-No Studio, pressione **I** para pausar e abrir o debugger. Clique em uma célula do mapa para inspecionar os acessos à ROM, os bytes e a prévia gráfica. Na demo, a terceira célula da primeira linha mostra a cópia DMA3 da paisagem. **E** avança uma instrução e um clique na desmontagem define o breakpoint.
+Se você quer compreender ou contribuir com o código, comece pelo **[guia de leitura por módulo](docs/leitura-do-codigo.md)**. Ele explica a jornada de uma instrução, do opcode até a CPU, o barramento e as ferramentas de análise.
 
-## Descoberta automática do jogador — 0.5.2
+## Validação
 
-Jogue normalmente e pressione **D** para ver os candidatos a X e Y, valores atuais e instruções que acessam a RAM. O Studio compara comandos e deslocamentos em cópias isoladas da partida. **Q** alterna entre objetos encontrados. **Tab** abre a busca manual. O detector usa o mesmo método em todas as ROMs. A identificação depende da forma como o jogo representa o personagem. Consulte o [guia de evidências e teste sem perfil](docs/debug-v0.5.md#player-ram).
+O RetroLab usa programas sintéticos originais, casos de CPU, barramento, periféricos, pixel rendering, debugger e descoberta automática. A última validação da v0.5.2 no macOS aprovou os 10 testes do CTest e o script headless com AddressSanitizer e UndefinedBehaviorSanitizer.
 
-Use **M** para alternar entre a galeria de sprites da VRAM e a prévia da ROM. Clique para ampliar e use **vírgula** ou **ponto** para navegar.
+O detector é testado com coordenadas independentes, coordenadas acopladas e formatos de ponto fixo alternativos. Existe ainda um replay opcional usando uma ROM local fornecida pelo usuário, sem uma tabela prévia de endereços.
 
-Veja o [guia do debugger e das evidências](docs/debug-v0.5.md).
+Esses resultados não significam compatibilidade total com o catálogo de GBA. A precisão temporal é aproximada, e o projeto permanece em alpha.
 
-## Versão 0.4
+## Roadmap
 
-Abra a demo com `./build/cmake/retrolab_studio`. Use **O** para abrir uma ROM ou arraste o arquivo para a janela. **Espaço** pausa, **N** avança um quadro, **−/+** ajusta a velocidade e **K** salva um PNG no diretório de trabalho.
+| Marco | Objetivo | Estado |
+| --- | --- | --- |
+| v0.1–v0.3 | CPU, barramento, timers, DMA e interrupções | Alpha |
+| v0.4 | PPU, entrada de controle e Studio SDL3 | Alpha |
+| v0.5 | Debugger e explorador de recursos gráficos | Alpha |
+| v0.5.1 | Viewports widescreen nativos | Alpha |
+| v0.5.2 | Descoberta automática e refatoração de legibilidade | Alpha atual |
+| v0.6 | Captura/reprodução de áudio e inspeção de amostras | Planejado |
+| v0.7 | Proveniência: rastrear ROM → RAM → VRAM → pixel | Planejado |
+| v0.8 | RetroTrace temporal: snapshots e replay determinístico | Planejado |
+| Futuro | RetroRecompiler para blocos ARM/THUMB e RetroNetplay experimental | Planejado |
 
-A PPU produz quadros de 240 × 160 nos modos 0 a 5. Inclui mapas de tiles, scroll, transformações afins, sprites, janelas, mosaico e efeitos de cor. Veja os [controles, testes e limites da versão](docs/video-v0.4.md).
+A prioridade é aprender, preservar a arquitetura e aumentar a precisão com testes. Leia o [roadmap completo](docs/roadmap.md) para os critérios de aceitação e decisões de cada módulo.
 
-## CPU e periféricos da 0.3
+### Limitações atuais
 
-- ARM7TDMI com ALU, shifts, multiplicação curta e longa, SWP, transferências simples e múltiplas, branches, MRS/MSR e SWI.
-- THUMB com registradores altos, BL, BX, endereçamento por registrador, cargas com extensão de sinal, PUSH/POP e LDMIA/STMIA.
-- Modos de CPU, bancos de registradores, CPSR/SPSR e vetores de exceção.
-- Relógio compartilhado, WAITCNT com prefetch, espelhos de RAM, proteção dos vetores, quatro timers, IRQ, DISPSTAT e VCOUNT.
-- Quatro canais DMA com prioridade, HBlank/VBlank, filas Direct Sound, captura por linha e requisições externas do cartucho.
-- Trace de acessos com ciclo e canal DMA. A inspeção com `peek` preserva o relógio e não gera eventos.
-- Inspeção de cabeçalho, demo sintética e programas originais de teste.
+- Boot completo, precisão temporal de hardware e compatibilidade com jogos comerciais ainda não estão garantidos.
+- A BIOS não é distribuída. Algumas rotinas têm implementação aproximada; `--vectors` permite usar uma imagem local.
+- A EEPROM atualmente usa memória temporária; reiniciar ou fechar o Studio pode descartar o progresso.
+- Reprodução de áudio, saves persistentes, rastreamento causal completo, recompilação e netplay ainda não estão implementados.
 
-O comando `run` inicia em ARM System no endereço 0x08000000. A opção `--vectors` mapeia uma imagem local de até 16 KiB no endereço zero para executar rotinas de exceção. Sem imagem, o núcleo implementa CpuSet, CpuFastSet, Div, DivArm, BgAffineSet, ObjAffineSet, a limpeza do link de RegisterRamReset (máscara 0x20) e o encaminhamento de IRQ para o cartucho. Essas rotinas são aproximações de alto nível. A imagem fornecida tem prioridade. Serviços ausentes ainda podem parar no vetor 0x08. O projeto não inclui BIOS.
+O repositório contém o código, a documentação, demos originais e testes; nenhuma ROM comercial, BIOS ou arquivo de save é distribuído.
 
-Em cartuchos com a assinatura EEPROM_V, as operações DMA3 de EEPROM de 512 bytes e 8 KiB usam memória temporária. Reiniciar, trocar de ROM ou fechar o Studio descarta o progresso. Os registradores de som e link armazenam valores para a inicialização, sem saída sonora ou comunicação entre consoles.
+## Documentação
 
-O tempo é aproximado. Ainda faltam boot real, reprodução de áudio, saves persistentes, recompilação e netplay. Veja os [limites e testes da 0.3](docs/hardware-v0.3.md), o [roadmap](docs/roadmap.md) e as [notas da 0.2](docs/cpu-v0.2.md).
+- [Guia para leitura do código](docs/leitura-do-codigo.md)
+- [ARM7TDMI](docs/cpu-v0.2.md)
+- [Hardware do GBA](docs/hardware-v0.3.md)
+- [PPU e controles](docs/video-v0.4.md)
+- [Debugger, Resource Explorer e Player RAM](docs/debug-v0.5.md)
+- [Widescreen](docs/widescreen.md)
+- [Roadmap e decisões arquiteturais](docs/roadmap.md)
+
+---
+
+<div align="center">
+
+**RetroLab** · Um laboratório para explorar, entender e experimentar.
+
+</div>
