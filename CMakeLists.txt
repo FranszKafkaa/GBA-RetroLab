@@ -1,0 +1,82 @@
+cmake_minimum_required(VERSION 3.20)
+project(RetroLab VERSION 0.5.2 LANGUAGES CXX)
+set(CMAKE_CXX_STANDARD 23)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+# Video, memory timing and CPU execution are independent of the Studio.
+add_library(retrolab_core
+  src/core.cpp
+  src/hardware.cpp
+  src/io.cpp
+  src/dma.cpp
+  src/video.cpp
+  src/video_objects.cpp
+  src/video_demo.cpp
+  src/instruction.cpp
+  src/cpu.cpp
+  src/modes.cpp
+  src/bios.cpp
+)
+target_include_directories(retrolab_core PUBLIC include)
+if(MSVC)
+  target_compile_options(retrolab_core PRIVATE /W4)
+else()
+  target_compile_options(retrolab_core PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+# Read-only analysis of machine state and experiments in detached snapshots.
+add_library(retrolab_debug
+  src/debug.cpp
+  src/ram_search.cpp
+  src/discovery.cpp
+  src/discovery_session.cpp
+)
+find_package(Threads REQUIRED)
+target_link_libraries(retrolab_debug PUBLIC retrolab_core Threads::Threads)
+add_executable(retrolab src/main.cpp)
+target_link_libraries(retrolab PRIVATE retrolab_core)
+include(CTest)
+if(BUILD_TESTING)
+  add_executable(retrolab_tests tests/core_tests.cpp)
+  target_link_libraries(retrolab_tests PRIVATE retrolab_core)
+  add_executable(bios_tests tests/bios_tests.cpp)
+  target_link_libraries(bios_tests PRIVATE retrolab_core)
+  add_test(NAME bios COMMAND bios_tests)
+  add_executable(debug_tests tests/debug_tests.cpp)
+  target_link_libraries(debug_tests PRIVATE retrolab_debug)
+  add_test(NAME coverage COMMAND debug_tests)
+  add_executable(discovery_tests tests/discovery_tests.cpp)
+  target_link_libraries(discovery_tests PRIVATE retrolab_debug)
+  add_test(NAME discovery COMMAND discovery_tests)
+  add_executable(discovery_game EXCLUDE_FROM_ALL tests/discovery_game.cpp)
+  target_link_libraries(discovery_game PRIVATE retrolab_debug)
+  add_executable(video_tests tests/video_tests.cpp)
+  target_link_libraries(video_tests PRIVATE retrolab_core)
+  add_test(NAME video COMMAND video_tests)
+  add_executable(hardware_tests tests/hardware_tests.cpp)
+  target_link_libraries(hardware_tests PRIVATE retrolab_core)
+  add_test(NAME hardware COMMAND hardware_tests)
+  add_test(NAME core COMMAND retrolab_tests)
+  add_test(NAME cli_demo COMMAND retrolab demo)
+endif()
+
+option(RETROLAB_STUDIO "Build SDL3 viewer and PNG exporter" ON)
+if(RETROLAB_STUDIO)
+  find_package(SDL3 3.4 CONFIG QUIET)
+  if(SDL3_FOUND)
+    add_executable(retrolab_studio
+      src/studio.cpp
+      src/panel.cpp
+      src/panel_ram.cpp
+      src/panel_coverage.cpp
+    )
+    target_link_libraries(retrolab_studio PRIVATE retrolab_debug SDL3::SDL3)
+    if(BUILD_TESTING)
+      add_test(NAME png COMMAND retrolab_studio --png --demo sunset.png)
+      add_test(NAME studio COMMAND retrolab_studio --smoke)
+      add_test(NAME debugger_ui COMMAND retrolab_studio --debug-shot)
+      set_tests_properties(studio debugger_ui PROPERTIES ENVIRONMENT "SDL_VIDEODRIVER=dummy;SDL_RENDER_DRIVER=software" TIMEOUT 10)
+    endif()
+  else()
+    message(STATUS "SDL3 >= 3.4 unavailable, building headless core only")
+  endif()
+endif()

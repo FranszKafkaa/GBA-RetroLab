@@ -1,0 +1,7 @@
+build/
+cmake-build-*/
+*.gba
+*.bios
+*.sav
+*.wav
+.DS_Store

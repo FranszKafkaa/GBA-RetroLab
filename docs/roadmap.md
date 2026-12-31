@@ -1,0 +1,38 @@
+# Roadmap and architecture decisions
+
+## Dependencies
+
+Studio / CLI -> session and tools -> CPU + bus + hardware.
+Core must not depend on a GUI, compiler backend or netplay. Trace sinks observe execution; debugger reads use `peek` and must not modify emulated state. A single emulated clock will later drive scheduled hardware events.
+
+## Milestones and acceptance criteria
+
+| Milestone | Deliverable | Acceptance |
+| --- | --- | --- |
+| 0.1 | Headless ARM subset, bus, header inspector, trace | Synthetic demo and unit tests pass |
+| 0.2 (alpha delivered) | ARM data processing, barrel shifter, MUL/MLA, BX, THUMB ALU/branches | ARM/THUMB transition and synthetic flag/shift tests pass; remaining CPU semantics and hardware fixtures pending |
+| [0.3 (alpha)](hardware-v0.3.md) | Hardware timing, MMIO, IRQ, timers, DMA, more CPU coverage | Original homebrew programs exercise each supported peripheral |
+| [0.4 (alpha)](video-v0.4.md) | Modes 0–5, OBJ, effects, SDL3 viewer, keypad and PNG | Original Mode 3 DMA program matches all 38,400 pixels. Synthetic layer and input tests pass |
+| [0.5 (alpha)](debug-v0.5.md) | Debugger, ROM coverage map, resource explorer | Click observed range to inspect graphics or data; unknown ranges remain unknown |
+| [0.5.1 (alpha)](widescreen.md) | Native 16:10 and 16:9 viewports | Preserve the original 240 x 160 center and switch with W while paused |
+| [0.5.2 (alpha)](debug-v0.5.md#player-ram) | Automatic player discovery | Independent input trials, RAM perturbations on cloned machines, PC evidence, revalidated per-ROM cache and a blind replay |
+| 0.6 | Audio capture/playback, sample inspection | Play captured PCM independently; WAV export; metadata marks unknown sample rates/sizes |
+| 0.7 | Provenance | Direct DMA/copy and known decompression tracking, clickable ROM -> RAM -> VRAM -> pixel chain |
+| 0.8 | Time travel | Restore and replay produce matching full-state hashes |
+| Later | Recompiler, netplay | Differential function tests; reproducible synchronized sessions |
+
+## Resource explorer requirements
+
+Each ROM map block can contain multiple resources, code and unknown bytes. Selecting it should open a list of observed associations, source ranges, usage timeline and evidence confidence, not assume one resource per block. Sprite/tile preview needs format, palette and layout information; audio preview needs a sample format and playback rate. Music sequences may require a sound-engine-specific parser (e.g. M4A); do not treat a sequence as continuous PCM. Allow captured mixed audio playback even when source resources cannot be reconstructed. No invented resource locations.
+
+Provenance first tracks explicitly known transfers (e.g. DMA), then recognized decompression routines, then optional fine-grained dynamic tracking. Events are not proof of causal data flow; unknown and multiple origins must be representable.
+
+Snapshots must preserve all deterministic state, not just RAM/registers. Trace indexing and resource tracking should be optional and bounded, to limit runtime and storage cost.
+
+## First learning task
+
+Implement and test one immediate or register-shift data-processing operation; verify its flags against GBATEK, include edge cases and conditional execution. Do not silently stub unsupported instructions.
+
+## Interactive resource navigation
+
+The coverage map opens an evidence-backed resource list for a clicked ROM range. Visual resources show decoded pixels, palette, tile layout and OAM usage. Audio resources with known or explicitly supplied format and rate can be played, paused, looped and exported locally from user-supplied material; captured audio can be previewed without reconstructing missing music. For unknown sequence formats, show uncertainty rather than guessing. A pixel inspector traces displayed pixels to candidate VRAM and ROM sources. Resource inspection must not mutate the emulated hardware.

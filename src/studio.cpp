@@ -1,0 +1,458 @@
+#include "panel.hpp"
+#include "studio_keys.hpp"
+#include <SDL3/SDL.h>
+#include <algorithm>
+#include <filesystem>
+#include <chrono>
+#include <charconv>
+#include <fstream>
+#include <iostream>
+#include <memory>
+#include <mutex>
+#include <string_view>
+
+namespace {
+using namespace retro;
+std::mutex requested_rom_mutex;
+std::string requested_rom_path;
+void SDLCALL accept_rom_dialog(void*, const char* const* paths, int) {
+    if (paths && *paths) {
+        std::lock_guard lock(requested_rom_mutex);
+        requested_rom_path = *paths;
+    }
+}
+void require(bool ok) {
+    if (!ok)
+        throw std::runtime_error(SDL_GetError());
+}
+std::vector<uint8_t> load(const std::string& path) {
+    if (path == "--demo")
+        return video_demo();
+    std::ifstream file(path, std::ios::binary | std::ios::ate);
+    auto size = file.tellg();
+    if (size < 4 || size > 32 * 1024 * 1024)
+        throw std::runtime_error("Invalid ROM or vector file");
+    std::vector<uint8_t> bytes(static_cast<size_t>(size));
+    file.seekg(0);
+    if (!file.read(reinterpret_cast<char*>(bytes.data()), size))
+        throw std::runtime_error("Read failed");
+    return bytes;
+}
+struct Machine {
+    Bus bus;
+    Cpu cpu;
+    Coverage coverage;
+    AutoDiscovery detector;
+    bool stopped{};
+    explicit Machine(const std::string& path, const char* vectors)
+        : bus(load(path)), cpu(bus), coverage(bus.rom_size()) {
+        if (vectors)
+            bus.map_vectors(load(vectors));
+    }
+    bool step_frame(std::optional<unsigned> breakpoint = {}) {
+        auto frame = bus.video().frames();
+        while (bus.video().frames() == frame) {
+            if (!stopped && breakpoint == cpu.state.r[15]) {
+                stopped = true;
+                return false;
+            }
+            stopped = false;
+            cpu.step();
+        }
+        return true;
+    }
+};
+using Aspect = Video::Aspect;
+constexpr const char* ratios[]{"3:2", "16:10", "16:9"};
+using Pixels = std::array<uint32_t, Video::full * Video::height>;
+void copy_rgb_frame(const Machine& m, Pixels& pixels, Aspect aspect) {
+    int width = Video::columns(aspect);
+    std::array<uint16_t, Video::full> row;
+    for (int y = 0; y < Video::height; ++y) {
+        m.bus.video().copy_row(y, aspect, row);
+        std::transform(row.begin(), row.begin() + width, pixels.begin() + width * y, rgb888);
+    }
+}
+void save(Pixels& pixels, const char* path, Aspect aspect) {
+    int width = Video::columns(aspect);
+    auto* surface = SDL_CreateSurfaceFrom(width, Video::height, SDL_PIXELFORMAT_XRGB8888,
+                                          pixels.data(), 4 * width);
+    require(surface);
+    bool ok = SDL_SavePNG(surface, path);
+    SDL_DestroySurface(surface);
+    require(ok);
+}
+int read_gba_buttons() {
+    constexpr SDL_Scancode keys[]{SDL_SCANCODE_Z,      SDL_SCANCODE_X,     SDL_SCANCODE_BACKSPACE,
+                                  SDL_SCANCODE_RETURN, SDL_SCANCODE_RIGHT, SDL_SCANCODE_LEFT,
+                                  SDL_SCANCODE_UP,     SDL_SCANCODE_DOWN,  SDL_SCANCODE_S,
+                                  SDL_SCANCODE_A};
+    const bool* held = SDL_GetKeyboardState(nullptr);
+    int mask = 0;
+    for (unsigned i = 0; i < 10; ++i)
+        if (held[keys[i]])
+            mask |= 1 << i;
+    return mask;
+}
+void studio(std::string path, const char* vectors, bool smoke, bool inspect, bool debug,
+            Aspect aspect) {
+    require(SDL_Init(SDL_INIT_VIDEO));
+    int width = Video::columns(aspect);
+    // 160 * 16/9 is fractional. Center the 284 columns at 4x inside the
+    // next integral 16:9 window, retaining square pixels on both axes.
+    auto window_width = [&] { return aspect == Aspect::wide9 ? 1152 : width * 4; };
+    auto window_height = [&] { return aspect == Aspect::wide9 ? 648 : 640; };
+    SDL_Window* window = nullptr;
+    SDL_Renderer* renderer = nullptr;
+    require(SDL_CreateWindowAndRenderer("RetroLab", window_width(), window_height(),
+                                        SDL_WINDOW_RESIZABLE, &window, &renderer));
+    SDL_SetWindowMinimumSize(window, width, 160);
+    auto* texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_XRGB8888,
+                                      SDL_TEXTUREACCESS_STREAMING, Video::full, 160);
+    require(texture);
+    require(SDL_SetTextureScaleMode(texture, SDL_SCALEMODE_NEAREST));
+    auto machine = std::make_unique<Machine>(path, vectors);
+    Panel panel;
+    auto initialize_discovery_cache = [&] {
+        if (smoke || inspect)
+            return;
+        char* path = SDL_GetPrefPath("RetroLab", "Studio");
+        if (path) {
+            machine->detector.open(std::filesystem::path(path) / "players", machine->bus);
+            SDL_free(path);
+        }
+    };
+    initialize_discovery_cache();
+    machine->bus.set_trace(&machine->coverage);
+    Pixels pixels{};
+    bool paused = false, running = true, step = false;
+    bool instruction = false, restart = false;
+    auto update_window_layout = [&] {
+        panel.extra = 2 * (width - Video::width);
+        if (panel.visible) {
+            SDL_SetWindowMinimumSize(window, 840, 576);
+            SDL_SetWindowSize(window, Panel::width + panel.extra, Panel::height);
+        } else {
+            panel.editing = false;
+            SDL_SetWindowMinimumSize(window, width, 160);
+            SDL_SetWindowSize(window, window_width(), window_height());
+        }
+        require(
+            SDL_SetRenderLogicalPresentation(renderer, Panel::width + panel.extra, Panel::height,
+                                             panel.visible ? SDL_LOGICAL_PRESENTATION_LETTERBOX
+                                                           : SDL_LOGICAL_PRESENTATION_DISABLED));
+    };
+    auto toggle = [&] {
+        panel.visible = !panel.visible;
+        if (panel.visible)
+            paused = true;
+        update_window_layout();
+    };
+    if (debug)
+        toggle();
+    int speed = 2;
+    constexpr double rates[]{0.25, 0.5, 1, 2, 4};
+    constexpr const char* labels[]{"0.25x", "0.5x", "1x", "2x", "4x"};
+    std::string status;
+    auto deadline = SDL_GetTicksNS();
+    while (running) {
+        SDL_Event e;
+        while (SDL_PollEvent(&e)) {
+            if (e.type == SDL_EVENT_QUIT)
+                running = false;
+            if (e.type == SDL_EVENT_DROP_FILE && e.drop.data) {
+                std::lock_guard lock(requested_rom_mutex);
+                requested_rom_path = e.drop.data;
+            }
+            if (panel.visible && e.type == SDL_EVENT_MOUSE_BUTTON_DOWN &&
+                e.button.button == SDL_BUTTON_LEFT) {
+                require(SDL_ConvertEventToRenderCoordinates(renderer, &e));
+                panel.click(int(e.button.x), int(e.button.y), machine->cpu, machine->coverage,
+                            machine->bus);
+                paused = true;
+            }
+            if (e.type != SDL_EVENT_KEY_DOWN || e.key.repeat)
+                continue;
+            if (e.key.key == SDLK_W) {
+                aspect = Aspect((unsigned(aspect) + 1) % 3);
+                width = Video::columns(aspect);
+                copy_rgb_frame(*machine, pixels, aspect);
+                update_window_layout();
+                continue;
+            }
+            if (e.key.key == studio_keys::player_ram && !panel.visible) {
+                toggle();
+                panel.ramOpen = panel.playerOpen = true;
+                continue;
+            }
+            if (e.key.key == SDLK_I) {
+                toggle();
+                continue;
+            }
+            if (panel.visible &&
+                panel.key(e.key.key, machine->cpu, machine->bus, machine->coverage))
+                continue;
+            switch (e.key.key) {
+            case studio_keys::step_instruction:
+                if (!panel.visible)
+                    toggle();
+                paused = instruction = true;
+                break;
+            case SDLK_R:
+                if (panel.visible)
+                    restart = true;
+                break;
+            case SDLK_ESCAPE:
+                running = false;
+                break;
+            case SDLK_SPACE:
+                paused = !paused;
+                break;
+            case SDLK_N:
+                paused = step = true;
+                break;
+            case SDLK_MINUS:
+                speed = std::max(0, speed - 1);
+                break;
+            case SDLK_EQUALS:
+            case SDLK_PLUS:
+                speed = std::min(4, speed + 1);
+                break;
+            case SDLK_O: {
+                static const SDL_DialogFileFilter filters[] = {{"GBA", "gba;bin"}, {"All", "*"}};
+                paused = true;
+                SDL_ShowOpenFileDialog(accept_rom_dialog, nullptr, window, filters, 2, nullptr,
+                                       false);
+                break;
+            }
+            case studio_keys::capture_png:
+                try {
+                    auto stamp = std::chrono::system_clock::now().time_since_epoch().count();
+                    status = "retrolab-" + std::to_string(stamp) + ".png";
+                    save(pixels, status.c_str(), aspect);
+                } catch (const std::exception& err) {
+                    status = err.what();
+                }
+                break;
+            }
+        }
+        if (!running)
+            break;
+        std::string next;
+        {
+            std::lock_guard lock(requested_rom_mutex);
+            next.swap(requested_rom_path);
+        }
+        try {
+            if (restart)
+                next = path;
+            if (!next.empty()) {
+                machine = std::make_unique<Machine>(next, vectors);
+                initialize_discovery_cache();
+                panel.reset_for_rom(restart);
+                if (panel.tracking)
+                    machine->bus.set_trace(&machine->coverage);
+                path = next;
+                paused = restart || panel.visible;
+                status.clear();
+                pixels.fill(0);
+            }
+            if (!paused || step || instruction) {
+                machine->bus.set_keys(read_gba_buttons());
+                if (instruction) {
+                    machine->stopped = false;
+                    machine->cpu.step();
+                    panel.manual = false;
+                } else if (!machine->step_frame(panel.breakpoint)) {
+                    paused = true;
+                    panel.manual = false;
+                    if (!panel.visible)
+                        toggle();
+                }
+                copy_rgb_frame(*machine, pixels, aspect);
+            }
+        } catch (const std::exception& err) {
+            if (smoke)
+                throw;
+            paused = true;
+            status = err.what();
+        }
+        bool refresh = paused && panel.visible && panel.ramOpen && !panel.manualScan;
+        machine->detector.update(machine->bus, machine->cpu.state,
+                                 !inspect && !smoke && (!paused || refresh), refresh);
+        panel.busy = machine->detector.running();
+        if (panel.visible)
+            panel.report = machine->detector.result;
+        restart = instruction = step = false;
+        std::string title =
+            "RetroLab   |   " +
+            (path == "--demo" ? "Sunset" : std::filesystem::path(path).filename().string());
+        title += "   |   " + std::string(paused ? "Paused" : labels[speed]) + "   #" +
+                 std::to_string(machine->bus.video().frames());
+        title += "   |   W " + std::string(ratios[unsigned(aspect)]);
+        title += "   |   " + (status.empty()
+                                  ? "I Debug   O Open   Space Pause   N Step   +/- Speed   K PNG"
+                                  : status);
+        SDL_SetWindowTitle(window, title.c_str());
+        int w, h;
+        require(SDL_GetRenderOutputSize(renderer, &w, &h));
+        int k = std::max(1, std::min(w / width, h / 160));
+        SDL_FRect rect{float((w - width * k) / 2), float((h - 160 * k) / 2), float(width * k),
+                       float(160 * k)};
+        SDL_Rect update{0, 0, width, 160};
+        SDL_FRect src{0, 0, float(width), 160};
+        require(SDL_UpdateTexture(texture, &update, pixels.data(), 4 * width));
+        SDL_SetRenderDrawColor(renderer, 13, 15, 22, 255);
+        require(SDL_RenderClear(renderer));
+        if (panel.visible)
+            panel.draw(renderer, texture, machine->cpu, machine->bus, machine->coverage, paused);
+        else
+            require(SDL_RenderTexture(renderer, texture, &src, &rect));
+        if (inspect && panel.visible && panel.cell == 2) {
+            auto matches = machine->coverage.matches(2);
+            if (matches.size() != 1 ||
+                machine->coverage.row(matches.front()).destination != vram_base)
+                throw std::runtime_error("Expected DMA association");
+            auto* surface = SDL_RenderReadPixels(renderer, nullptr);
+            require(surface);
+            bool ok = SDL_SavePNG(surface, "debugger.png");
+            SDL_DestroySurface(surface);
+            require(ok);
+            // The demo loops at the current PC. Stop before it, then resume once.
+            auto count = machine->cpu.state.instructions;
+            panel.click(50, 540, machine->cpu, machine->coverage, machine->bus);
+            if (!panel.breakpoint || machine->step_frame(panel.breakpoint) ||
+                machine->cpu.state.instructions != count || machine->step_frame(panel.breakpoint) ||
+                machine->cpu.state.instructions != count + 1)
+                throw std::runtime_error("Breakpoint or resume failed");
+            break;
+        }
+        require(SDL_RenderPresent(renderer));
+        if (inspect && machine->bus.video().frames() >= 2) {
+            if (!panel.visible) {
+                SDL_Event key{};
+                key.type = SDL_EVENT_KEY_DOWN;
+                key.key.key = SDLK_I;
+                require(SDL_PushEvent(&key));
+                continue;
+            }
+            SDL_Event click{};
+            click.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+            click.button.button = SDL_BUTTON_LEFT;
+            click.button.x = 570 + panel.extra;
+            click.button.y = 110;
+            require(SDL_PushEvent(&click));
+        }
+        if (smoke) {
+            static unsigned iteration = 0;
+            static uint64_t beforeInstruction = 0;
+            ++iteration;
+            if (iteration == 2 &&
+                (!paused || !panel.visible || !panel.ramOpen || machine->bus.video().frames() != 1))
+                throw std::runtime_error("Pause failed");
+            if (iteration == 3) {
+                if (!paused || panel.visible || machine->bus.video().frames() != 2 || speed != 3)
+                    throw std::runtime_error("Step or speed control failed");
+            }
+            if (iteration >= 4 && iteration <= 6) {
+                if (width != (iteration == 4   ? 256
+                              : iteration == 5 ? 284
+                                               : 240) ||
+                    machine->bus.video().frames() != 2)
+                    throw std::runtime_error("Widescreen switch failed");
+                if (iteration == 5 && (w * 9 != h * 16 || rect.w != 284 * k || rect.h != 160 * k))
+                    throw std::runtime_error("Non-square widescreen pixels");
+                if (iteration == 6) {
+                    beforeInstruction = machine->cpu.state.instructions;
+                    SDL_Event key{};
+                    key.type = SDL_EVENT_KEY_DOWN;
+                    key.key.key = SDLK_E;
+                    require(SDL_PushEvent(&key));
+                    key.key.key = SDLK_H;
+                    require(SDL_PushEvent(&key));
+                    key.key.key = SDLK_K;
+                    require(SDL_PushEvent(&key));
+                    continue;
+                }
+            }
+            if (iteration == 7) {
+                if (!paused || !panel.visible || panel.tracking ||
+                    machine->cpu.state.instructions != beforeInstruction + 1 ||
+                    !status.starts_with("retrolab-") || !std::filesystem::exists(status))
+                    throw std::runtime_error("Mac-friendly shortcuts failed");
+                std::filesystem::remove(status); // only the PNG created by this smoke run
+                break;
+            }
+            SDL_Event key{};
+            key.type = SDL_EVENT_KEY_DOWN;
+            key.key.key = iteration == 1 ? SDLK_D : iteration == 2 ? SDLK_I : SDLK_W;
+            require(SDL_PushEvent(&key));
+            if (iteration == 2) {
+                key.key.key = SDLK_N;
+                require(SDL_PushEvent(&key));
+                key.key.key = SDLK_EQUALS;
+                require(SDL_PushEvent(&key));
+            }
+        }
+        deadline += uint64_t(1e9 * 280896 / 16777216 / (paused ? 1 : rates[speed]));
+        auto now = SDL_GetTicksNS();
+        if (now < deadline)
+            SDL_DelayPrecise(deadline - now);
+        else
+            deadline = now;
+    }
+    SDL_DestroyTexture(texture);
+    SDL_DestroyRenderer(renderer);
+    SDL_DestroyWindow(window);
+}
+} // namespace
+int main(int argc, char** argv) {
+    try {
+        Aspect aspect = Aspect::original;
+        if (argc > 1 && std::string_view(argv[1]) == "--aspect") {
+            if (argc < 3)
+                throw std::runtime_error("Expected 3:2, 16:10 or 16:9");
+            std::string_view ratio = argv[2];
+            if (ratio == "16:9")
+                aspect = Aspect::wide9;
+            else if (ratio == "16:10")
+                aspect = Aspect::wide10;
+            else if (ratio != "3:2")
+                throw std::runtime_error("Expected 3:2, 16:10 or 16:9");
+            argc -= 2;
+            argv += 2;
+        }
+        if (argc > 1 && std::string_view(argv[1]) == "--png") {
+            if (argc < 4 || argc > 6)
+                throw std::runtime_error("Usage: --png ROM|--demo FILE.png [FRAMES [VECTORS]]");
+            Machine m(argv[2], argc > 5 ? argv[5] : nullptr);
+            unsigned frames = 2;
+            if (argc > 4) {
+                std::string_view arg(argv[4]);
+                auto [end, err] = std::from_chars(arg.begin(), arg.end(), frames);
+                if (err != std::errc{} || end != arg.end())
+                    throw std::runtime_error("Invalid frame count");
+            }
+            if (!frames || frames > 10000)
+                throw std::runtime_error("Frames must be 1..10000");
+            while (frames--)
+                m.step_frame();
+            Pixels pixels;
+            copy_rgb_frame(m, pixels, aspect);
+            save(pixels, argv[3], aspect);
+            return 0;
+        }
+        bool smoke = argc == 2 && std::string_view(argv[1]) == "--smoke";
+        bool inspect = argc == 2 && std::string_view(argv[1]) == "--debug-shot";
+        bool debug = argc > 1 && std::string_view(argv[1]) == "--debug";
+        int pos = debug ? 2 : 1;
+        studio(argc > pos && !smoke && !inspect ? argv[pos] : "--demo",
+               argc > pos + 1 ? argv[pos + 1] : nullptr, smoke, inspect, debug, aspect);
+        SDL_Quit();
+        return 0;
+    } catch (const std::exception& err) {
+        std::cerr << err.what() << '\n';
+        SDL_Quit();
+        return 1;
+    }
+}
