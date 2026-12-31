@@ -95,10 +95,10 @@ struct Candidate {
 };
 using Samples = std::vector<Sample>;
 std::vector<Candidate> candidates(const std::vector<Signal>& vars, const Samples& samples, int slot,
-                                  int axis, bool extended = false) {
+                                  int axis, bool extended, unsigned first, unsigned last) {
     std::vector<Candidate> list;
     auto& ref = samples.front();
-    for (unsigned i = 0; i < vars.size(); ++i) {
+    for (unsigned i = first; i < last; ++i) {
         auto v = vars[i];
         if (!v.reader || !v.writer)
             continue;
@@ -366,6 +366,7 @@ struct Experiments {
     Scene reference;
     std::vector<Signal> variables;
     Samples samples;
+    unsigned primary_count{};
 };
 Experiments collect_experiments(const Bus& base, const CpuState& state, unsigned buttons) {
     Reads trace;
@@ -381,23 +382,46 @@ Experiments collect_experiments(const Bus& base, const CpuState& state, unsigned
     Scene beforeActive(active.bus);
     active.run(pressed, 1);
     std::vector<Signal> variables;
+    std::set<unsigned> primary_keys;
     for (auto [key, access] : trace.memory)
-        if (access.read && access.write)
+        if (access.read && access.write) {
             variables.push_back({key / 8, key % 8, 0, access.read, access.write});
-    std::sort(variables.begin(), variables.end(),
-              [](auto& access, auto& right) { return access.address < right.address; });
+            primary_keys.insert(key);
+        }
+    auto by_address = [](const auto& left, const auto& right) {
+        return left.address < right.address;
+    };
+    std::sort(variables.begin(), variables.end(), by_address);
+    const unsigned primary_count = variables.size();
+
+    // Keep completed machines until alternate inputs contribute their
+    // addresses. Some games only write a coordinate on its own direction.
+    struct InputTrial {
+        unsigned keys;
+        std::unique_ptr<Trial> experiment;
+        Scene before;
+    };
+    std::vector<InputTrial> alternate;
+    for (unsigned keys : {16, 32, 64, 128, 1, 2})
+        if (keys != buttons) {
+            auto experiment = std::make_unique<Trial>(base, state, &trace);
+            experiment->run(keys, horizon - 1);
+            Scene before(experiment->bus);
+            experiment->run(keys, 1);
+            alternate.push_back({keys, std::move(experiment), std::move(before)});
+        }
+    // Separate fallback candidates preserve the established ranking and
+    // read/write PCs of neutral and active trials.
+    for (auto [key, access] : trace.memory)
+        if (access.read && access.write && !primary_keys.contains(key))
+            variables.push_back({key / 8, key % 8, 0, access.read, access.write});
+    std::sort(variables.begin() + primary_count, variables.end(), by_address);
     Samples samples;
     samples.emplace_back(0, neutral.bus, variables, beforeNeutral);
     samples.emplace_back(pressed, active.bus, variables, beforeActive);
-    for (unsigned keys : {16, 32, 64, 128, 1, 2})
-        if (keys != buttons) {
-            Trial experiment(base, state);
-            experiment.run(keys, horizon - 1);
-            Scene before(experiment.bus);
-            experiment.run(keys, 1);
-            samples.emplace_back(keys, experiment.bus, variables, before);
-        }
-    return {std::move(reference), std::move(variables), std::move(samples)};
+    for (const auto& trial : alternate)
+        samples.emplace_back(trial.keys, trial.experiment->bus, variables, trial.before);
+    return {std::move(reference), std::move(variables), std::move(samples), primary_count};
 }
 
 void find_directional_signals(const std::vector<Signal>& variables, const Samples& samples,
@@ -483,7 +507,7 @@ int find_companion(const Scene& start, const Samples& samples, const std::vector
 }
 
 void prioritize_cached_addresses(const Discovery& prior, int id, int axis,
-                                 const std::vector<Signal>& variables,
+                                 std::span<const Signal> variables,
                                  std::vector<Candidate>& ranked) {
     for (auto& old : prior.actors)
         if (old.slot == id) {
@@ -532,13 +556,15 @@ Discovery discover(const Bus& base, const CpuState& state, unsigned buttons,
     Scene start(base);
 
     try {
-        const auto [reference, variables, samples] = collect_experiments(base, state, buttons);
+        const auto [reference, variables, samples, primary_count] =
+            collect_experiments(base, state, buttons);
         find_directional_signals(variables, samples, out);
         const auto sprite_ids = prioritize_sprites(base, start, samples, prior, out);
 
         std::set<int> paired;
         unsigned remaining_common = 24;
         unsigned remaining_fractional = 12;
+        unsigned remaining_alternate = 12;
         for (int id : sprite_ids) {
             if (paired.contains(id))
                 continue;
@@ -554,17 +580,29 @@ Discovery discover(const Bus& base, const CpuState& state, unsigned buttons,
 
             for (int axis = 0; axis < 2; ++axis) {
                 auto& position = actor.position[axis];
-                auto ranked = candidates(variables, samples, id, axis);
-                prioritize_cached_addresses(prior, id, axis, variables, ranked);
+                auto ranked = candidates(variables, samples, id, axis, false, 0, primary_count);
+                prioritize_cached_addresses(prior, id, axis,
+                                             std::span(variables).first(primary_count), ranked);
                 verify_candidates(base, state, reference, id, axis, ranked, remaining_common,
                                   out.trials, position);
 
                 // Preserve the original budget for common fractional formats;
                 // uncommon scales only use the separate retry budget.
                 if (position.evidence < 2 && remaining_fractional) {
-                    const auto fractional = candidates(variables, samples, id, axis, true);
+                    const auto fractional =
+                        candidates(variables, samples, id, axis, true, 0, primary_count);
                     verify_candidates(base, state, reference, id, axis, fractional,
                                       remaining_fractional, out.trials, position);
+                }
+                // Alternate-input-only addresses receive their own bounded
+                // retry budget and cannot displace a confirmed position.
+                for (bool fractional : {false, true}) {
+                    if (position.evidence == 2 || !remaining_alternate)
+                        break;
+                    const auto alternate = candidates(variables, samples, id, axis, fractional,
+                                                      primary_count, variables.size());
+                    verify_candidates(base, state, reference, id, axis, alternate,
+                                      remaining_alternate, out.trials, position);
                 }
             }
 

@@ -55,11 +55,11 @@ Os testes em `tests/debug_tests.cpp` cobrem acessos mistos, espelhos, pareamento
 
 Pressione **D** durante a execução para abrir o debugger em pausa com o inspetor de RAM. Dentro do debugger, **D** alterna o inspetor e o mapa da ROM. **L** alterna a seção compacta sob a desmontagem. **U** libera a seleção manual de sprite. Os endereços são hexadecimais e os valores são decimais.
 
-### Descoberta automática na 0.5.2
+### Descoberta automática na 0.5.2–0.5.3
 
 Jogue normalmente. A cada intervalo, o Studio copia o estado da máquina e compara dez quadros com controles diferentes. A análise roda em segundo plano. Abrir **D** em pausa também solicita uma análise do quadro atual. Aguarde o fim de **Testing copies**. O campo **Frame** informa qual quadro originou os testes. Os valores da tabela acompanham a memória ao vivo.
 
-O detector compara a resposta dos objetos aos direcionais e botões com os valores lidos e escritos pela CPU em EWRAM e IWRAM. Considera deslocamentos de fundo, frações de pixel e pares de sprites empilhados. Examina até quatro objetos e 24 candidatos nos formatos convencionais por rodada. Se ainda faltar uma coordenada validada, testa formatos fracionários adicionais com até 12 tentativas separadas, sem consumir o orçamento da busca original. **Q** alterna entre os objetos encontrados. Um cursor, veículo ou outro objeto controlável pode responder aos mesmos comandos.
+O detector compara a resposta dos objetos aos direcionais e botões com os valores lidos e escritos pela CPU em EWRAM e IWRAM. Considera deslocamentos de fundo, frações de pixel e pares de sprites empilhados. Examina até quatro objetos e 24 candidatos nos formatos convencionais por rodada. Se ainda faltar uma coordenada validada, testa formatos fracionários adicionais com até 12 tentativas separadas, sem consumir o orçamento da busca original. Na v0.5.3, todos os experimentos registram os acessos à RAM. Endereços que só recebem escrita ao apertar outra direção ou botão entram em um orçamento adicional de até 12 sondagens, sem substituir uma posição já confirmada. **Q** alterna entre os objetos encontrados. Um cursor, veículo ou outro objeto controlável pode responder aos mesmos comandos.
 
 - **2/2** indica que alterar o valor em duas cópias deslocou o objeto conforme previsto em ambos os testes. Os deslocamentos são de −7 e +5 pixels. A partida em execução fica intacta. Para contar uma verificação, o deslocamento no outro eixo deve ficar dentro de um pixel, usando a mesma camada de câmera; uma posição compartilhada pelos dois eixos não é rotulada como coordenada independente.
 - **1/2** indica evidência parcial. Colisões, animações e mudanças de câmera podem interferir.
@@ -101,3 +101,13 @@ O teste padrão `discovery_tests` cria seu próprio programa ARM, muda a localiz
 Um programa ARM sintético usa uma única variável de RAM para os dois eixos. O teste exige que nenhum eixo seja apresentado como independente após perturbá-la. Os testes das coordenadas separadas e o replay opcional do Mario continuam funcionando.
 
 O teste sintético também usa coordenadas em ponto fixo com 5 e 7 bits fracionários. O ramo adicional só é consultado quando a busca convencional ainda não confirmou o eixo; os resultados do replay original permanecem preservados.
+
+### Regressão de escritas condicionais (0.5.3)
+
+Um programa ARM original representa um personagem top-down que lê Y para desenhar,
+mas só escreve a coordenada ao pressionar cima ou baixo. A busca precisa localizar
+X e Y com evidência 2/2, sem alterar a máquina real. O teste adicional reproduziu
+a falha na 0.5.2. A correção observa todos os experimentos, preserva a classificação
+original e usa endereços novos como fallback. A comparação do replay opcional
+do Mario manteve os resultados da revisão anterior nas quatro amostras. Isso não
+cobre todos os gêneros ou todos os jogos comerciais.

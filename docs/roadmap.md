@@ -15,22 +15,22 @@ Core must not depend on a GUI, compiler backend or netplay. Trace sinks observe 
 | [0.4 (alpha)](video-v0.4.md) | Modes 0–5, OBJ, effects, SDL3 viewer, keypad and PNG | Original Mode 3 DMA program matches all 38,400 pixels. Synthetic layer and input tests pass |
 | [0.5 (alpha)](debug-v0.5.md) | Debugger, ROM coverage map, resource explorer | Click observed range to inspect graphics or data; unknown ranges remain unknown |
 | [0.5.1 (alpha)](widescreen.md) | Native 16:10 and 16:9 viewports | Preserve the original 240 x 160 center and switch with W while paused |
-| [0.5.2 (current alpha)](debug-v0.5.md#player-ram) | Automatic player discovery, manual RAM search and readability refactor | Independent input trials, RAM perturbations on cloned machines, PC evidence, revalidated per-ROM cache, coupled-axis rejection, alternative fixed-point widths and blind replay |
-| 0.5.3 (proposed next) | Player discovery validation across game genres | Reproducible trials in platformers, top-down and other movement models; distinguish confirmed positions from hypotheses for velocity, direction, action, health and camera; report unknown when evidence is insufficient |
-| 0.6 | Audio capture/playback, sample inspection | Play captured PCM independently; WAV export; metadata marks unknown sample rates/sizes |
+| [0.5.2 (alpha)](debug-v0.5.md#player-ram) | Automatic player discovery, manual RAM search and readability refactor | Independent input trials, RAM perturbations on cloned machines, PC evidence, revalidated per-ROM cache, coupled-axis rejection, alternative fixed-point widths and blind replay |
+| [0.5.3 (current alpha)](release-v0.5.3.md) | Close 0.5: alternate-input coordinate discovery and regression validation | Original conditional-write top-down fixture passes; local platformer replay matches 0.5.2; headless and Studio suites pass; actor attributes beyond position remain hypotheses |
+| [0.6 (next)](audio-v0.6.md) | Audio capture/playback, sample inspection | Play captured PCM independently; WAV export; metadata marks unknown sample rates/sizes |
 | 0.7 | Provenance | Direct DMA/copy and known decompression tracking, clickable ROM -> RAM -> VRAM -> pixel chain |
 | 0.8 | Time travel | Restore and replay produce matching full-state hashes |
 | 0.9 | RetroMod: mod creation and testing | Edit graphics and game data, preview changes in Studio, apply and revert a patch on a user-supplied ROM, and export IPS/BPS without distributing the original ROM |
 | Later | Recompiler, netplay | Differential function tests; reproducible synchronized sessions |
 
-## Current baseline (0.5.2-alpha, 2026-12-31)
+## Current baseline (0.5.3-alpha, 2026-12-31)
 
 - **Core:** original C++23 ARM/THUMB interpreter, bus, MMIO, timers, DMA, IRQ and approximate BIOS routines; SDL3 is optional.
 - **Studio:** PPU modes 0–5, sprite/tile/palette inspection, ROM coverage and DMA associations, disassembly, single execution breakpoint, instruction/frame stepping, native 3:2, 16:10 and 16:9 viewports and PNG capture.
-- **Player RAM:** automatic experiments on cloned machine state, independent X/Y validation, fixed-point fallback, read/write PC evidence, per-ROM cache revalidation and manual scan with sprite movement matching. Coordinates can be confirmed; other actor attributes remain hypotheses until causally verified. No universal detection guarantee.
+- **Player RAM:** automatic experiments on cloned machine state, independent X/Y validation, fixed-point and alternate-input fallbacks, read/write PC evidence, per-ROM cache revalidation and manual scan with sprite movement matching. Coordinates can be confirmed; other actor attributes remain hypotheses until causally verified. No universal detection guarantee.
 - **Maintainability:** CPU decoding, hardware/MMIO, rendering, debugger, discovery experiments/session and Studio panels are separated; see [code reading guide](leitura-do-codigo.md).
-- **Validation:** the current local macOS build passed all 10 CTest tests on 2026-12-31. Seven tests run headlessly; three require SDL3. The optional Mario replay is a separate local test using a user-provided ROM. GitHub Actions CI remains a suggested next step, not yet deployed.
-- **Outstanding:** full hardware timing and compatibility, persistent save support, audio playback, complete provenance, temporal replay, mod editing/export, recompilation and netplay.
+- **Validation:** the current local macOS build passed all 10 CTest tests on 2026-12-31. Seven tests run headlessly; three require SDL3. The optional Mario replay is a separate local test using a user-provided ROM. The headless CI configuration passed locally (7/7) and a separate ASan/UBSan build passed (7/7). GitHub Actions is configured to run the headless suite on pushes and PRs to main.
+- **Outstanding:** broader real-game validation across genres, causal verification of other player attributes, full hardware timing and compatibility, persistent save support, audio playback, complete provenance, temporal replay, mod editing/export, recompilation and netplay.
 
 ## Resource explorer requirements
 

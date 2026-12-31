@@ -6,7 +6,7 @@
 
 **Explore o Game Boy Advance por dentro. Um emulador escrito do zero para quem quer entender jogos, não apenas executá-los.**
 
-`C++23` · `SDL3` · `ARM7TDMI` · `v0.5.2-alpha`
+`C++23` · `SDL3` · `ARM7TDMI` · `v0.5.3-alpha`
 
 [O que é](#o-que-é-o-retrolab) · [Recursos](#recursos) · [Começar](#começar) · [Arquitetura](#arquitetura) · [Roadmap](#roadmap)
 
@@ -182,9 +182,9 @@ Se você quer compreender ou contribuir com o código, comece pelo **[guia de le
 
 ## Validação
 
-O RetroLab usa programas sintéticos originais, casos de CPU, barramento, periféricos, pixel rendering, debugger e descoberta automática. A validação local da v0.5.2 em 31/12/2026 no macOS aprovou os 10 testes do CTest. Uma validação anterior também aprovou o script headless com AddressSanitizer e UndefinedBehaviorSanitizer.
+O RetroLab usa programas sintéticos originais, casos de CPU, barramento, periféricos, pixel rendering, debugger e descoberta automática. A validação local da v0.5.3 em 31/12/2026 no macOS aprovou os 10 testes do CTest com Studio, os 7 testes headless e os 7 testes headless com AddressSanitizer e UndefinedBehaviorSanitizer. O workflow de CI executa a suíte headless sem SDL, ROM comercial ou BIOS.
 
-O detector é testado com coordenadas independentes, coordenadas acopladas e formatos de ponto fixo alternativos. Existe ainda um replay opcional usando uma ROM local fornecida pelo usuário, sem uma tabela prévia de endereços.
+O detector é testado com coordenadas independentes, coordenadas acopladas, escritas condicionais a direções e formatos de ponto fixo alternativos. Existe ainda um replay opcional usando uma ROM local fornecida pelo usuário, sem uma tabela prévia de endereços.
 
 Esses resultados não significam compatibilidade total com o catálogo de GBA. A precisão temporal é aproximada, e o projeto permanece em alpha.
 
@@ -196,9 +196,9 @@ Esses resultados não significam compatibilidade total com o catálogo de GBA. A
 | v0.4 | PPU, entrada de controle e Studio SDL3 | Alpha |
 | v0.5 | Debugger e explorador de recursos gráficos | Alpha |
 | v0.5.1 | Viewports widescreen nativos | Alpha |
-| v0.5.2 | Descoberta automática, busca manual de RAM, testes de causalidade e refatoração de legibilidade | Alpha atual |
-| v0.5.3 | Validar descoberta em gêneros diferentes e aprimorar a identificação de atributos do jogador | Próximo (proposto) |
-| v0.6 | Captura/reprodução de áudio e inspeção de amostras | Planejado |
+| v0.5.2 | Descoberta automática, busca manual de RAM, testes de causalidade e refatoração de legibilidade | Alpha |
+| v0.5.3 | Descoberta por todos os inputs, teste top-down e fechamento da série 0.5 | Alpha atual |
+| v0.6 | Captura/reprodução de áudio e inspeção de amostras | [Próxima etapa](docs/audio-v0.6.md) |
 | v0.7 | Proveniência: rastrear ROM → RAM → VRAM → pixel | Planejado |
 | v0.8 | RetroTrace temporal: snapshots e replay determinístico | Planejado |
 | v0.9 | RetroMod: criar, testar e compartilhar mods para GBA (sprites, paletas, dados e patches de ROM) | Planejado |
@@ -223,6 +223,8 @@ O repositório contém o código, a documentação, demos originais e testes; ne
 - [PPU e controles](docs/video-v0.4.md)
 - [Debugger, Resource Explorer e Player RAM](docs/debug-v0.5.md)
 - [Widescreen](docs/widescreen.md)
+- [Release v0.5.3-alpha](docs/release-v0.5.3.md)
+- [Plano de áudio v0.6](docs/audio-v0.6.md)
 - [Roadmap e decisões arquiteturais](docs/roadmap.md)
 
 ---

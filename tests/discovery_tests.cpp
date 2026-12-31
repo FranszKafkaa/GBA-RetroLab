@@ -14,11 +14,20 @@ struct Counter : TraceSink {
     }
 };
 // Original ARM fixture. Move one pixel per frame and wait for VBlank.
-std::vector<uint8_t> cartridge() {
+std::vector<uint8_t> cartridge(bool conditional_y = false) {
     std::vector<uint32_t> code{
         0xe1d100b0, 0xe1d320b0, 0xe3100010, 0x02822001, 0xe3100020, 0x02422001, 0xe1c320b0,
         0xe1c420b2, 0xe1d520b0, 0xe3100080, 0x02822001, 0xe3100040, 0x02422001, 0xe1c520b0,
         0xe1c420b0, 0xe1d760b0, 0xe35600a0, 0x2afffffc, 0xe1d760b0, 0xe35600a0, 0x3afffffc};
+    if (conditional_y) {
+        // A top-down engine stores Y only on up/down input. Neutral and
+        // right+A still read Y to draw, but never write it.
+        code = {0xe1d100b0, 0xe1d320b0, 0xe3100010, 0x02822001, 0xe3100020,
+                0x02422001, 0xe1c320b0, 0xe1c420b2, 0xe1d520b0, 0xe3100080,
+                0x02822001, 0x01c520b0, 0xe3100040, 0x02422001, 0x01c520b0,
+                0xe1c420b0, 0xe1d760b0, 0xe35600a0, 0x2afffffc, 0xe1d760b0,
+                0xe35600a0, 0x3afffffc};
+    }
     code.push_back(0xea000000 | ((-unsigned(code.size()) - 2) & 0xffffff));
     std::vector<uint8_t> bytes;
     for (auto word : code)
@@ -26,8 +35,8 @@ std::vector<uint8_t> cartridge() {
             bytes.push_back(word >> n);
     return bytes;
 }
-void test(unsigned x, unsigned y, unsigned slot) {
-    Bus b(cartridge());
+void test(unsigned x, unsigned y, unsigned slot, bool conditional_y = false) {
+    Bus b(cartridge(conditional_y));
     Cpu cpu(b);
     auto& r = cpu.state.r;
     r[1] = io_base + 0x130;
@@ -157,6 +166,7 @@ void coupled_test() {
 int main() {
     test(ewram_base + 0x614, iwram_base + 0x34, 9);
     test(iwram_base + 0x812, ewram_base + 0x1a8, 112);
+    test(ewram_base + 0x824, iwram_base + 0x92, 31, true);
     coupled_test();
     fractional_test(5);
     fractional_test(7);
