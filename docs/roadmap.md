@@ -35,6 +35,7 @@ Core must not depend on a GUI, compiler backend or netplay. Trace sinks observe 
 | 0.8 | Time travel | Restore and replay produce matching full-state hashes |
 | 0.9 | RetroMod: mod creation and testing | Edit graphics and game data, preview changes in Studio, apply and revert a patch on a user-supplied ROM, and export IPS/BPS without distributing the original ROM |
 | Later | Recompiler, netplay | Differential function tests; reproducible synchronized sessions |
+| [Future platform: PlayStation](#future-platform-playstation) | Independent PS1 core with the same RetroLab workflow | Feature parity with the mature GBA tools, validated against original fixtures and local games |
 
 ## Current baseline (0.6.13-alpha, 2027-01-01)
 
@@ -63,3 +64,35 @@ Implement and test one immediate or register-shift data-processing operation; ve
 ## Interactive resource navigation
 
 The coverage map opens an evidence-backed resource list for a clicked ROM range. Visual resources show decoded pixels, palette, tile layout and OAM usage. Audio resources with known or explicitly supplied format and rate can be played, paused, looped and exported locally from user-supplied material; captured audio can be previewed without reconstructing missing music. For unknown sequence formats, show uncertainty rather than guessing. A pixel inspector traces displayed pixels to candidate VRAM and ROM sources. Resource inspection must not mutate the emulated hardware.
+
+
+## Future platform: PlayStation
+
+After the GBA core and current reverse-engineering milestones are stable,
+the next platform is planned to be the original PlayStation (PS1). This
+is a separate core built from scratch, not a replacement or rewrite of
+the GBA core. Share the Studio, debugger workflows, trace and experiment
+interfaces where their abstractions genuinely match; keep console-specific
+CPU, memory mapping, graphics, audio, timing and storage independent.
+
+1. **Core:** MIPS R3000A interpreter, exceptions, coprocessor/GTE, memory,
+   DMA, interrupt and timer behavior, GPU commands and VRAM, SPU voices,
+   CD-ROM, controllers and memory cards. Establish synthetic tests before
+   running local games.
+2. **Same analysis workflow as GBA:** instruction stepping and
+   disassembly, RAM/VRAM inspection and edits, breakpoints, trace,
+   automatic player/actor discovery with causal experiments, Text Lab
+   (original string verification and separate visual tools), resource and
+   audio explorers, snapshots and deterministic replay.
+3. **Console-specific resource tools:** inspect textures, CLUTs and GPU
+   primitives, SPU sample/voice data, executable code and CD-ROM assets,
+   with evidence-backed provenance. Never claim universal player or
+   text recognition when a game has not been validated.
+4. **RetroMod / recompiler / netplay:** carry over the mature GBA workflows
+   using PS1-specific patch formats, MIPS execution and synchronization.
+   No distribution of proprietary BIOS, disc images, game assets or saves.
+
+Acceptance is equivalent functionality to the mature GBA workflow, not
+a promise that the same hardware implementation or fixed addresses work
+on PS1. GBA behavior, tests and supported features must not regress.
+No PS1 implementation has begun and no delivery version is assigned.

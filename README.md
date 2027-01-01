@@ -251,6 +251,7 @@ persistente em arquivos entre sessões ainda está no roadmap.
 | v0.8 | RetroTrace temporal: snapshots e replay determinístico | Planejado |
 | v0.9 | RetroMod: criar, testar e compartilhar mods para GBA (sprites, paletas, dados e patches de ROM) | Planejado |
 | Futuro | RetroRecompiler para blocos ARM/THUMB e RetroNetplay experimental | Planejado |
+| Futuro | [RetroLab PS1](docs/roadmap.md#future-platform-playstation): core PlayStation independente com paridade das ferramentas do GBA | Planejado |
 
 A prioridade é aprender, preservar a arquitetura e aumentar a precisão com testes. Leia o [roadmap completo](docs/roadmap.md) para os critérios de aceitação e decisões de cada módulo.
 
