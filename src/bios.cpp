@@ -11,6 +11,21 @@ bool Cpu::bios(unsigned service) {
     auto write = [&](uint32_t a, unsigned w, uint32_t value) {
         bus_.write(a, w, value, registers[15], state.instructions);
     };
+    // IntrWait and VBlankIntrWait use the BIOS IRQ acknowledgement word.
+    // Keep the suspended caller in CpuState so frame stepping and clones work.
+    if (service == 4 || service == 5) {
+        constexpr uint32_t irq_flags = iwram_base + 0x7ff8;
+        const auto mask = uint16_t(service == 5 ? 1 : registers[1] & 0x3fff);
+        if (service == 5 || registers[0])
+            write(irq_flags, 2, read(irq_flags, 2) & ~mask);
+        write(io_base + 0x208, 2, 1);
+        state.bios_wait_mask = mask;
+        state.bios_wait_pc = registers[15] + ((state.cpsr & 32) ? 2 : 4);
+        state.bios_wait_irq_disabled = bool(state.cpsr & 128);
+        if (mask)
+            state.cpsr &= ~128u;
+        return true;
+    }
     // Div and DivArm take the same operands in opposite registers.
     if (service == 6 || service == 7) {
         int64_t dividend = int32_t(registers[service == 6 ? 0 : 1]);
@@ -59,6 +74,46 @@ bool Cpu::bios(unsigned service) {
         for (unsigned offset = 0x120; offset <= 0x12a; offset += 2)
             write(io_base + offset, 2, 0);
         write(io_base + 0x134, 2, 0x8000);
+        return true;
+    }
+    // LZ77UnCompWram (0x11) and LZ77UnCompVram (0x12).
+    // VRAM must receive halfword stores, including overlapping backreferences.
+    if (service == 0x11 || service == 0x12) {
+        uint32_t source = registers[0], destination = registers[1];
+        const auto header = read(source, 4);
+        const unsigned length = header >> 8;
+        const bool vram = service == 0x12;
+        if ((header & 0xff) != 0x10 || (vram && ((destination | length) & 1)))
+            throw std::runtime_error("Invalid BIOS LZ77 header or VRAM alignment");
+        source += 4;
+        std::vector<uint8_t> decoded;
+        decoded.reserve(length);
+        auto next_byte = [&] { return uint8_t(read(source++, 1)); };
+        auto emit = [&](uint8_t byte) {
+            decoded.push_back(byte);
+            unsigned n = unsigned(decoded.size());
+            if (!vram)
+                write(destination + n - 1, 1, byte);
+            else if (!(n & 1))
+                write(destination + n - 2, 2, decoded[n - 2] | (unsigned(byte) << 8));
+        };
+        while (decoded.size() < length) {
+            const unsigned flags = next_byte();
+            for (unsigned bit = 0x80; bit && decoded.size() < length; bit >>= 1) {
+                if (!(flags & bit)) {
+                    emit(next_byte());
+                    continue;
+                }
+                const unsigned first = next_byte(), second = next_byte();
+                const unsigned count = (first >> 4) + 3;
+                const unsigned distance = ((first & 15) << 8 | second) + 1;
+                if (distance > decoded.size())
+                    throw std::runtime_error("Invalid BIOS LZ77 backreference");
+                for (unsigned i = 0; i < count && decoded.size() < length; ++i)
+                    emit(decoded[decoded.size() - distance]);
+            }
+            bus_.service_dma(registers[15], state.instructions);
+        }
         return true;
     }
     // CpuFastSet handles eight words at a time; DMA may run after each burst.

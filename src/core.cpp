@@ -14,6 +14,9 @@ void validate_access(uint32_t address, uint8_t width) {
 bool range_contains(uint32_t address, uint8_t width, uint32_t base, size_t size) {
     return address >= base && uint64_t(address - base) + width <= size;
 }
+bool save_bus_address(uint32_t address) {
+    return address >= 0x0e000000 && address < 0x10000000;
+}
 bool unused_memory(uint32_t address) {
     return (address >= 0x4000 && address < ewram_base) || address >= 0x10000000;
 }
@@ -31,9 +34,13 @@ Bus::Bus(std::vector<uint8_t> rom, TraceSink* trace)
     if (rom_->size() >= 0xb0)
         video_.advance2_ =
             std::string_view(reinterpret_cast<const char*>(rom_->data() + 0xac), 4) == "AA2E";
-    constexpr std::string_view marker = "EEPROM_V";
-    if (std::search(rom_->begin(), rom_->end(), marker.begin(), marker.end()) != rom_->end())
+    auto has_marker = [&](std::string_view marker) {
+        return std::search(rom_->begin(), rom_->end(), marker.begin(), marker.end()) != rom_->end();
+    };
+    if (has_marker("EEPROM_V"))
         eeprom_.data.resize(8192, 255);
+    else if (has_marker("SRAM_V") || has_marker("SRAM_F_V"))
+        sram_.resize(32 * 1024, 0xff);
     if (rom_->size() > 32u * 1024 * 1024)
         throw std::runtime_error("ROM exceeds 32 MiB");
 }
@@ -87,6 +94,12 @@ uint32_t Bus::peek(uint32_t address, uint8_t width) const {
         validate_access(address, width);
         auto word = bridge[(address - 24) / 4] >> (8 * (address & 3));
         return width == 4 ? word : width == 2 ? word & 65535 : word & 255;
+    }
+    if (save_bus_address(address) && !sram_.empty()) {
+        validate_access(address, width);
+        // The cartridge save bus is eight bits wide. Wider reads repeat its byte.
+        uint32_t byte = sram_[address & 0x7fff];
+        return byte * (width == 4 ? 0x01010101u : width == 2 ? 0x0101u : 1u);
     }
     if (width == 2 && serial(address)) {
         validate_access(address, width);
@@ -171,7 +184,9 @@ void Bus::write(uint32_t address, uint8_t width, uint32_t value, uint32_t pc,
     else if (width == 2)
         value &= 0xffff;
     charge(address, width);
-    if (width == 2 && serial(address))
+    if (save_bus_address(address) && !sram_.empty())
+        sram_[address & 0x7fff] = uint8_t(value);
+    else if (width == 2 && serial(address))
         eeprom_.send(value);
     else if ((address >> 24) == 4) {
         auto offset = (address - io_base) & ~1u;

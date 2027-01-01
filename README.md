@@ -6,7 +6,7 @@
 
 **Explore o Game Boy Advance por dentro. Um emulador escrito do zero para quem quer entender jogos, não apenas executá-los.**
 
-`C++23` · `SDL3` · `ARM7TDMI` · `v0.6.7-alpha`
+`C++23` · `SDL3` · `ARM7TDMI` · `v0.6.8-alpha`
 
 [O que é](#o-que-é-o-retrolab) · [Recursos](#recursos) · [Começar](#começar) · [Arquitetura](#arquitetura) · [Roadmap](#roadmap)
 
@@ -207,7 +207,7 @@ Se você quer compreender ou contribuir com o código, comece pelo **[guia de le
 
 ## Validação
 
-O RetroLab usa programas sintéticos originais, casos de CPU, barramento, periféricos, pixel rendering, debugger e descoberta automática. A validação local da v0.6.7 no macOS aprovou os 13 testes do CTest com Studio. A suíte headless inclui o mixer e a temporização Direct Sound. O workflow de CI executa a suíte headless sem SDL, ROM comercial ou BIOS.
+O RetroLab usa programas sintéticos originais, casos de CPU, barramento, periféricos, pixel rendering, debugger e descoberta automática. A validação local da v0.6.8 no macOS aprovou os 13 testes do CTest com Studio. A suíte headless inclui o mixer e a temporização Direct Sound. O workflow de CI executa a suíte headless sem SDL, ROM comercial ou BIOS.
 
 O detector é testado com coordenadas independentes, coordenadas acopladas, escritas condicionais a direções e formatos de ponto fixo alternativos. Existe ainda um replay opcional usando uma ROM local fornecida pelo usuário, sem uma tabela prévia de endereços.
 
@@ -215,7 +215,7 @@ Esses resultados não significam compatibilidade total com o catálogo de GBA. A
 
 ### Salvamento em jogo (EEPROM)
 
-A gravação EEPROM durante a sessão está disponível. O teste opcional
+A gravação EEPROM e SRAM durante a sessão está disponível. O teste opcional
 `save_game` verifica Save & Continue e Save & Quit com uma ROM local
 fornecida pelo usuário, sem distribuir arquivos de jogo. Salvamento
 persistente em arquivos entre sessões ainda está no roadmap.
@@ -236,8 +236,9 @@ persistente em arquivos entre sessões ainda está no roadmap.
 | v0.6.4 | DAC e PWM conforme SOUNDBIAS, reamostragem | Alpha |
 | v0.6.5 | Filtro de saída e comparação A/B | Alpha |
 | v0.6.6 | Filtro adaptativo anti-imagens | Alpha |
-| v0.6.7 | Text Lab: proveniência visual e edição em memória | Alpha atual |
-| v0.6.8–0.6.x | Audio Explorer, captura WAV e canais PSG | [Próximas etapas](docs/audio-v0.6.md) |
+| v0.6.7 | Text Lab: proveniência visual e edição em memória | Alpha |
+| v0.6.8 | Compatibilidade: SRAM, espera de IRQ da BIOS e LZ77 | Alpha atual |
+| v0.6.9–0.6.x | Audio Explorer, captura WAV e canais PSG | [Próximas etapas](docs/audio-v0.6.md) |
 | v0.7 | Proveniência: rastrear ROM → RAM → VRAM → pixel | Planejado |
 | v0.8 | RetroTrace temporal: snapshots e replay determinístico | Planejado |
 | v0.9 | RetroMod: criar, testar e compartilhar mods para GBA (sprites, paletas, dados e patches de ROM) | Planejado |
@@ -249,7 +250,7 @@ A prioridade é aprender, preservar a arquitetura e aumentar a precisão com tes
 
 - Boot completo, precisão temporal de hardware e compatibilidade com jogos comerciais ainda não estão garantidos.
 - A BIOS não é distribuída. Algumas rotinas têm implementação aproximada; `--vectors` permite usar uma imagem local.
-- A EEPROM atualmente usa memória temporária; reiniciar ou fechar o Studio pode descartar o progresso.
+- EEPROM e SRAM atualmente usam memória temporária; reiniciar ou fechar o Studio pode descartar o progresso.
 - Reprodução Direct Sound é experimental (A/B); canais PSG, exportação WAV, saves persistentes, rastreamento causal completo, criação de mods, recompilação e netplay ainda não estão implementados.
 
 O repositório contém o código, a documentação, demos originais e testes; nenhuma ROM comercial, BIOS ou arquivo de save é distribuído.

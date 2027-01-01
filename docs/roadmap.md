@@ -23,23 +23,24 @@ Core must not depend on a GUI, compiler backend or netplay. Trace sinks observe 
 | [0.6.4 (alpha)](audio-v0.6.md) | Variable PWM/DAC and time-weighted resampling | Native 32/65/131/262 kHz modes, quantization, saturation and mode changes tested |
 | [0.6.5 (alpha)](audio-v0.6.md) | Playback reconstruction filter and A/B comparison | DC blocker and low-pass tested; stereo isolation and raw capture preserved |
 | [0.6.6 (alpha)](audio-v0.6.md) | Source-rate-aware anti-imaging filter | Preserve passband, reduce high-frequency images, bypass at higher source rates |
-| [0.6.7 (current alpha)](text-lab-v0.6.7.md) | Text Lab: PPU provenance and live text graphics editing | Generic BG/OBJ/affine/bitmap source addresses, direct DMA evidence, isolated raster edit and undo |
-| [0.6.8–0.6.x (next)](audio-v0.6.md) | Audio Explorer, PSG, WAV export | Inspect sample metadata, waveform and playback; four PSG channels tested |
+| [0.6.7 (alpha)](text-lab-v0.6.7.md) | Text Lab: PPU provenance and live text graphics editing | Generic BG/OBJ/affine/bitmap source addresses, direct DMA evidence, isolated raster edit and undo |
+| [0.6.8 (current alpha)](hardware-v0.3.md#compatibilidade-068) | Cartridge SRAM and BIOS IRQ wait/LZ77 | Synthetic SRAM, IRQ, LZ77 tests and local RPG boot/menu replay |
+| [0.6.9–0.6.x (next)](audio-v0.6.md) | Audio Explorer, PSG, WAV export | Inspect sample metadata, waveform and playback; four PSG channels tested |
 | 0.7 | Provenance | Direct DMA/copy and known decompression tracking, clickable ROM -> RAM -> VRAM -> pixel chain |
 | 0.8 | Time travel | Restore and replay produce matching full-state hashes |
 | 0.9 | RetroMod: mod creation and testing | Edit graphics and game data, preview changes in Studio, apply and revert a patch on a user-supplied ROM, and export IPS/BPS without distributing the original ROM |
 | Later | Recompiler, netplay | Differential function tests; reproducible synchronized sessions |
 
-## Current baseline (0.6.7-alpha, 2026-12-31)
+## Current baseline (0.6.8-alpha, 2027-01-01)
 
 - **Core:** original C++23 ARM/THUMB interpreter, bus, MMIO, timers, DMA, IRQ and approximate BIOS routines; SDL3 is optional.
 - **Studio:** PPU modes 0–5, sprite/tile/palette inspection, ROM coverage and DMA associations, disassembly, single execution breakpoint, instruction/frame stepping, native 3:2, 16:10 and 16:9 viewports and PNG capture.
 - **Player RAM:** automatic experiments on cloned machine state, independent X/Y validation, fixed-point and alternate-input fallbacks, read/write PC evidence, per-ROM cache revalidation and manual scan with sprite movement matching. Coordinates can be confirmed; other actor attributes remain hypotheses until causally verified. No universal detection guarantee.
 - **Maintainability:** CPU decoding, hardware/MMIO, rendering, debugger, discovery experiments/session and Studio panels are separated; see [code reading guide](leitura-do-codigo.md).
 - **Direct Sound:** timestamped signed PCM events for FIFO A/B, timer 0/1 and cascades; queue occupancy, underflow and DMA requests exposed. Optional bounded observation, variable native PWM clock controlled by SOUNDBIAS, deterministic resampled stereo PCM at 32768 Hz, playback-only reconstruction filter (default) and optional adaptive anti-imaging filter and SDL3 playback; PSG and WAV export remain pending.
-- **Validation:** macOS Studio passed 13/13 CTest tests, including SDL dummy audio submission. The optional Mario replay is a separate local test with results matching 0.5.3. GitHub Actions runs the headless suite on pushes and PRs to main.
+- **Validation:** macOS Studio passed 13/13 CTest tests, including SDL dummy audio submission. Local Fire Emblem reached the new-game and personal-information screens. The optional Mario replay is a separate local test with results matching 0.5.3. GitHub Actions runs the headless suite on pushes and PRs to main.
 - **Text Lab:** T opens per-pixel source capture, VRAM/OAM address inspection, direct DMA and CPU write evidence, isolated bitmap-font patch preview and undo. Original string decoding and ROM mod export remain future work.
-- **Save:** in-session EEPROM transfer and open-bus game-save regression pass for Save & Continue and Save & Quit. Persistent save files are not yet implemented.
+- **Save:** in-session SRAM and EEPROM transfer and open-bus game-save regression pass for Save & Continue and Save & Quit. Persistent save files are not yet implemented.
 - **Outstanding:** broader real-game validation across genres, causal verification of other player attributes, full hardware timing and compatibility, persistent save support, PSG accuracy and audio resource inspection, complete provenance, temporal replay, mod editing/export, recompilation and netplay.
 
 ## Resource explorer requirements

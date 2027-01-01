@@ -97,7 +97,7 @@ class Bus {
 
   private:
     std::shared_ptr<const std::vector<uint8_t>> rom_;
-    std::vector<uint8_t> ewram_, iwram_;
+    std::vector<uint8_t> ewram_, iwram_, sram_;
     TraceSink* trace_;
     struct Eeprom {
         std::vector<uint8_t> data;
@@ -227,6 +227,9 @@ struct CpuState {
     std::array<uint32_t, 5> alternate_high{};
     std::array<uint32_t, 6> saved{};
     uint64_t instructions{};
+    uint32_t bios_wait_pc{};
+    uint16_t bios_wait_mask{};
+    bool bios_wait_irq_disabled{};
 };
 struct StepResult {
     uint32_t address, raw;

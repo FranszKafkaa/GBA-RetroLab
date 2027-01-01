@@ -80,6 +80,86 @@ void irq_bridge() {
         c.step();
     CHECK(c.state.r[15] == rom_base && c.state.r[0] == 99 && c.state.cpsr == 31);
 }
+void lz77_services() {
+    // Original fixture: two literals, then an overlapping back-reference.
+    Bus b({0x11, 0xdf, 0x12, 0xdf, 0x10, 8, 0, 0, 0x20, 'A', 'B', 0x30, 1});
+    Cpu c(b);
+    c.set_cpsr(0x3f);
+    for (auto destination : {ewram_base, vram_base + 0x14000}) {
+        c.state.r[0] = rom_base + 4;
+        c.state.r[1] = destination;
+        c.step();
+        CHECK(b.peek(destination, 4) == 0x42414241);
+        CHECK(b.peek(destination + 4, 4) == 0x42414241);
+        CHECK(b.peek(destination + 8, 2) == 0);
+    }
+}
+void interrupt_wait() {
+    Bus b({5, 0xdf, 42, 0x24}); // VBlankIntrWait; MOVS r4,#42
+    Cpu c(b);
+    c.set_cpsr(0x12);
+    c.state.r[13] = iwram_base + 256;
+    c.set_cpsr(0x3f);
+    constexpr uint32_t bios_flags = iwram_base + 0x7ff8;
+    b.write(iwram_base + 0x7ffc, 4, iwram_base, 0, 0);
+    b.write(iwram_base, 4, 0xe1c120b0, 0, 0); // STRH r2,[r1]
+    b.write(iwram_base + 4, 4, 0xe1c320b0, 0, 0); // STRH r2,[r3]
+    b.write(iwram_base + 8, 4, 0xe12fff1e, 0, 0);
+    c.state.r[1] = bios_flags;
+    c.state.r[2] = 1;
+    c.state.r[3] = io_base + 0x202;
+    b.write(bios_flags, 2, 3, 0, 0); // Existing VBlank + unrelated flag.
+    b.write(io_base + 0x200, 2, 1, 0, 0);
+    c.step();
+    CHECK(c.state.r[15] == rom_base + 2);
+    CHECK(b.peek(bios_flags, 2) == 2);
+    auto before = b.cycles();
+    c.step();
+    CHECK(c.state.r[4] == 0 && b.cycles() > before);
+    b.request_irq(1);
+    for (int i = 0; i < 20 && c.state.r[4] != 42; ++i)
+        c.step();
+    CHECK(c.state.r[4] == 42 && c.state.cpsr == 0x3f);
+    CHECK(!b.irq_pending());
+    CHECK(!(b.peek(bios_flags, 2) & 1));
+
+    // IntrWait with discard=false accepts a previously acknowledged source.
+    Bus pending({4, 0xdf, 42, 0x24});
+    Cpu waiter(pending);
+    waiter.set_cpsr(0xbf); // IRQ disabled in caller; restore that bit on return.
+    waiter.state.r[0] = 0;
+    waiter.state.r[1] = 4;
+    pending.write(bios_flags, 2, 6, 0, 0);
+    waiter.step();
+    waiter.step();
+    CHECK(waiter.state.r[4] == 42 && waiter.state.cpsr == 0xbf);
+    CHECK(pending.peek(bios_flags, 2) == 2);
+}
+void cartridge_sram() {
+    for (auto marker : {std::string("SRAM_V"), std::string("SRAM_F_V")}) {
+        Bus b(std::vector<uint8_t>(marker.begin(), marker.end()));
+        constexpr uint32_t base = 0x0e000000;
+        constexpr uint32_t address = base + 0x73b8;
+        CHECK(b.peek(address, 1) == 0xff);
+        auto now = b.cycles();
+        b.write(address, 1, 0x5a, 0, 0);
+        CHECK(b.cycles() - now == 5);
+        CHECK(b.read(address, 1, AccessKind::read, 0, 0) == 0x5a);
+        CHECK(b.peek(address + 1, 1) == 0xff);
+        CHECK(b.peek(address, 2) == 0x5a5a && b.peek(address, 4) == 0x5a5a5a5a);
+        b.write(address + 4, 4, 0xaabbccdd, 0, 0);
+        CHECK(b.peek(address + 4, 1) == 0xdd && b.peek(address + 5, 1) == 0xff);
+        CHECK(b.peek(address + 0x8000, 1) == 0x5a);
+        CHECK(b.peek(address + 0x1000000, 1) == 0x5a);
+        Bus copy = b;
+        copy.write(address, 1, 0x12, 0, 0);
+        CHECK(copy.peek(address, 1) == 0x12 && b.peek(address, 1) == 0x5a);
+        b.write(io_base + 0x204, 2, 2, 0, 0);
+        now = b.cycles();
+        CHECK(b.read(address, 1, AccessKind::read, 0, 0) == 0x5a);
+        CHECK(b.cycles() - now == 3);
+    }
+}
 void serial(unsigned bits) {
     Bus b({'E', 'E', 'P', 'R', 'O', 'M', '_', 'V'});
     constexpr unsigned port = 0x0d000000;
@@ -119,9 +199,12 @@ int main() {
         transfers();
         math_services();
         irq_bridge();
+        interrupt_wait();
+        lz77_services();
+        cartridge_sram();
         serial(6);
         serial(14);
-        std::cout << "5 BIOS and EEPROM groups passed\n";
+        std::cout << "8 BIOS and cartridge-save groups passed\n";
     } catch (const std::exception& e) {
         std::cerr << e.what() << '\n';
         return 1;

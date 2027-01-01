@@ -144,6 +144,21 @@ StepResult Cpu::step() {
     bus_.service_dma(state.r[15], state.instructions);
     if (bus_.irq_pending() && !(state.cpsr & 128))
         exception(Exception::irq);
+    if (state.bios_wait_mask && state.r[15] == state.bios_wait_pc) {
+        constexpr uint32_t irq_flags = iwram_base + 0x7ff8;
+        auto flags = bus_.peek(irq_flags, 2);
+        if (!(flags & state.bios_wait_mask)) {
+            // Idle in bounded chunks. Hardware, DMA and IRQ still progress;
+            // the next call can enter the real cartridge interrupt handler.
+            bus_.advance(32);
+            return {state.r[15], 0, {}, false};
+        }
+        bus_.write(irq_flags, 2, flags & ~state.bios_wait_mask, state.r[15],
+                   state.instructions);
+        state.bios_wait_mask = 0;
+        if (state.bios_wait_irq_disabled)
+            state.cpsr |= 128;
+    }
     bool thumb = state.cpsr & T;
     uint8_t instruction_width = thumb ? 2 : 4;
     const auto pc = state.r[15];

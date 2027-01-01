@@ -37,6 +37,9 @@ void Bus::charge(uint32_t address, uint8_t width, bool fetch) {
         } else
             prefetch_ = {};
         prefetch_.address = 0; // bus is occupied until this access completes
+    } else if (address >= 0x0e000000 && address < 0x10000000) {
+        cost = 1 + first_wait[wait_ & 3];
+        prefetch_ = {};
     } else if ((address >> 24) == 2)
         cost = width == 4 ? 6 : 3;
     if (width == 4 && address >= palette_base && address < oam_base)

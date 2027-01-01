@@ -83,6 +83,25 @@ A captura percorre as linhas 2 a 161 usando endereços mapeados. Para testar
 um cartucho externo, chame `gamepak_drq()` antes de cada unidade DMA3 e
 execute um passo da CPU ou `service_dma`.
 
+## Compatibilidade 0.6.8
+
+- SRAM de 32 KiB reconhecida pelas assinaturas de biblioteca `SRAM_V` e
+  `SRAM_F_V`; espelhos da área de save e wait states de WAITCNT. Leituras
+  largas repetem o byte e escritas largas usam o byte baixo (aproximação).
+  O conteúdo começa em 0xFF e é copiado junto do barramento nas experiências.
+- IntrWait e VBlankIntrWait (SWI 0x04/0x05): o chamador fica suspenso
+  enquanto hardware e DMA avançam e o handler IRQ do jogo atualiza o campo
+  de confirmação de interrupções em IWRAM. O estado de espera pertence ao
+  snapshot da CPU.
+- LZ77UnCompWram e LZ77UnCompVram (SWI 0x11/0x12): literais, referências
+  sobrepostas e escritas de 16 bits para o destino VRAM. Temporização
+  aproximada, com validação de cabeçalho e distância.
+- Validação local com Fire Emblem: abertura, menu New Game, seleção de slot
+  e tela de informações pessoais alcançados em 1500 frames. Nenhuma ROM,
+  captura do jogo ou arquivo de save incluído.
+- SRAM e EEPROM continuam restritas à sessão; Flash e persistência em
+  arquivos ainda não implementadas.
+
 ## Limites da alpha
 
 O tempo de pipeline, prefetch, IRQ e timers é aproximado. Pedidos simultâneos
