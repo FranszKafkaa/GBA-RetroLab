@@ -1,5 +1,6 @@
 #pragma once
 #include "retrolab/discovery.hpp"
+#include "retrolab/audio_explorer.hpp"
 #include "retrolab/text_lab.hpp"
 #include "text_ocr.hpp"
 #include "retrolab/text_origin.hpp"
@@ -18,6 +19,10 @@ struct Panel {
     int pinned{-1}, pickX{}, pickY{};
     bool pickPending{}, playerOpen{true};
     bool ramOpen{}, manualScan{}, busy{};
+    bool audioOpen{};
+    AudioClip audioClip;
+    std::string audioStatus;
+    void draw_audio(SDL_Renderer*, const Bus&);
     bool textOpen{}, textEditing{}, textValueEdit{}, textSharedEdit{}, textPreview{}, textDirty{};
     TextLab textLab;
     std::string textInput;

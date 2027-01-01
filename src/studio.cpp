@@ -148,6 +148,8 @@ void studio(std::string path, const char* vectors, bool smoke, bool inspect, boo
             SDL_SetWindowSize(window, Panel::width + panel.extra, Panel::height);
         } else {
             panel.editing = false;
+            panel.audioOpen = false;
+            audio.stop_preview();
             panel.close_text();
             SDL_StopTextInput(window);
             SDL_SetWindowMinimumSize(window, width, 160);
@@ -203,6 +205,43 @@ void studio(std::string path, const char* vectors, bool smoke, bool inspect, boo
                     SDL_StopTextInput(window);
                 continue;
             }
+            if(e.key.key==SDLK_A && (e.key.mod&SDL_KMOD_SHIFT) && !panel.editing) {
+                if(!panel.visible) toggle();
+                panel.close_text();
+                panel.audioOpen=!panel.audioOpen;
+                if(panel.audioOpen) panel.audioClip.discontinuity();
+                paused=true;
+                audio.stop_preview();
+                panel.audioStatus=panel.audioOpen?"Space: collect live stereo audio.":"";
+                continue;
+            }
+            if(panel.audioOpen) {
+                if(e.key.key==SDLK_P || e.key.key==SDLK_J) {
+                    paused=true;
+                    audio.update(machine->bus,false);
+                    const auto clip=panel.audioClip.samples();
+                    panel.audioStatus=audio.preview(clip,e.key.key==SDLK_J)?(e.key.key==SDLK_J?"Looping captured clip.":"Playing captured clip."):"No clip or audio device.";
+                    continue;
+                }
+                if(e.key.key==SDLK_C) {
+                    audio.stop_preview();panel.audioClip.discontinuity();
+                    panel.audioStatus="Capture cleared.";continue;
+                }
+                if(e.key.key==SDLK_V) {
+                    if(!panel.audioClip.size()){panel.audioStatus="Capture audio before exporting.";continue;}
+                    auto stamp=std::chrono::system_clock::now().time_since_epoch().count();
+                    auto filename="retrolab-audio-"+std::to_string(stamp)+".wav";
+                    auto bytes=panel.audioClip.wav();
+                    std::ofstream out(filename,std::ios::binary);
+                    out.write(reinterpret_cast<const char*>(bytes.data()),std::streamsize(bytes.size()));
+                    out.close();
+                    panel.audioStatus=out?"Saved "+filename:"Export failed.";
+                    continue;
+                }
+                if(e.key.key==SDLK_D || e.key.key==SDLK_T) {
+                    panel.audioOpen=false;audio.stop_preview();
+                }
+            }
             if (e.key.key == SDLK_T && !(e.key.mod & SDL_KMOD_SHIFT) && !panel.editing) {
                 if (!panel.visible)
                     toggle();
@@ -253,7 +292,7 @@ void studio(std::string path, const char* vectors, bool smoke, bool inspect, boo
                 toggle();
                 continue;
             }
-            if (panel.visible &&
+            if (panel.visible && !panel.audioOpen &&
                 panel.key(e.key.key, machine->cpu, machine->bus, machine->coverage))
                 continue;
             switch (e.key.key) {
@@ -270,9 +309,11 @@ void studio(std::string path, const char* vectors, bool smoke, bool inspect, boo
                 running = false;
                 break;
             case SDLK_SPACE:
+                audio.stop_preview();
                 paused = !paused;
                 break;
             case SDLK_N:
+                audio.stop_preview();
                 paused = step = true;
                 break;
             case SDLK_MINUS:
@@ -385,6 +426,13 @@ void studio(std::string path, const char* vectors, bool smoke, bool inspect, boo
             // Pay the per-pixel provenance cost only while Text Lab is open.
             machine->bus.set_pixel_capture(smoke || panel.textOpen);
             audio.update(machine->bus, !paused && !muted && speed == 2 && !step && !instruction);
+            if(panel.audioOpen) {
+                if(!machine->bus.pcm_capture()) machine->bus.set_pcm_capture(true);
+                if(!machine->bus.direct_sound_capture()) machine->bus.set_direct_sound_capture(true);
+            } else {
+                if(!audio.active() && machine->bus.pcm_capture()) machine->bus.set_pcm_capture(false);
+                if(machine->bus.direct_sound_capture()) machine->bus.set_direct_sound_capture(false);
+            }
             if (!paused || step || instruction) {
                 auto keys=uint16_t(read_gba_buttons());
                 machine->originUndo.reset();
@@ -443,14 +491,26 @@ void studio(std::string path, const char* vectors, bool smoke, bool inspect, boo
         }
         // Breakpoints, exceptions, ROM changes, pause and non-native speed
         // must never leave queued sound from a previous emulated state.
+        if(panel.audioOpen) {
+            if(machine->bus.dropped_pcm_frames() || machine->bus.dropped_direct_sound_events()) {
+                panel.audioClip.discontinuity();
+                panel.audioStatus="Capture gap; restarted the clip.";
+            } else {
+                panel.audioClip.append(machine->bus.pcm_frames());
+                panel.audioClip.observe(machine->bus.direct_sound_events());
+            }
+            machine->bus.clear_direct_sound_events();
+            if(!audio.active()) machine->bus.clear_pcm_frames();
+        }
         audio.update(machine->bus, !paused && !muted && speed == 2);
         audio.submit(machine->bus);
+        audio.tick_preview();
         if (panel.textOpen && !smoke && !inspect) {
             auto events=machine->coverage.decompressions();
             panel.sourceDecompressions.assign(events.begin(),events.end());
             panel.poll_text_ocr(machine->bus,paused);
         }
-        bool refresh = paused && panel.visible && !panel.textOpen && panel.ramOpen && !panel.manualScan;
+        bool refresh = paused && panel.visible && !panel.textOpen && !panel.audioOpen && panel.ramOpen && !panel.manualScan;
         machine->detector.update(machine->bus, machine->cpu.state,
                                  !inspect && !smoke && (!paused || refresh), refresh);
         panel.busy = machine->detector.running();
@@ -468,7 +528,7 @@ void studio(std::string path, const char* vectors, bool smoke, bool inspect, boo
         if (audio.underruns())
             title += " (underruns: " + std::to_string(audio.underruns()) + ")";
         title += "   |   " + (status.empty()
-                                  ? "T Text   I Debug   O Open   Space Pause   N Step   +/- Speed   K PNG"
+                                  ? "T Text   Shift+A Audio   I Debug   O Open   Space Pause   N Step   +/- Speed   K PNG"
                                   : status);
         SDL_SetWindowTitle(window, title.c_str());
         int w, h;
@@ -679,6 +739,18 @@ void studio(std::string path, const char* vectors, bool smoke, bool inspect, boo
             }
             if(iteration==18) {
                 if(panel.textOpen)throw std::runtime_error("Source panel close failed");
+                key_event(SDLK_A,SDL_KMOD_SHIFT);key_event(SDLK_N);continue;
+            }
+            if(iteration==19) {
+                if(!panel.audioOpen||!panel.audioClip.size()) throw std::runtime_error("Audio Lab capture failed");
+                key_event(SDLK_C);continue;
+            }
+            if(iteration==20) {
+                if(panel.audioClip.size()) throw std::runtime_error("Audio Lab clear failed");
+                key_event(SDLK_A,SDL_KMOD_SHIFT);continue;
+            }
+            if(iteration==21) {
+                if(panel.audioOpen) throw std::runtime_error("Audio Lab close failed");
                 break;
             }
             SDL_Event key{};

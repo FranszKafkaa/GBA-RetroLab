@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(RetroLab VERSION 0.6.13 LANGUAGES CXX)
+project(RetroLab VERSION 0.6.14 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -8,6 +8,7 @@ add_library(retrolab_core
   src/core.cpp
   src/hardware.cpp
   src/audio.cpp
+  src/audio_explorer.cpp
   src/psg.cpp
   src/io.cpp
   src/dma.cpp
@@ -72,6 +73,9 @@ if(BUILD_TESTING)
   add_executable(psg_tests tests/psg_tests.cpp)
   target_link_libraries(psg_tests PRIVATE retrolab_core)
   add_test(NAME psg COMMAND psg_tests)
+  add_executable(audio_explorer_tests tests/audio_explorer_tests.cpp)
+  target_link_libraries(audio_explorer_tests PRIVATE retrolab_core)
+  add_test(NAME audio_explorer COMMAND audio_explorer_tests)
   add_executable(audio_tests tests/audio_tests.cpp)
   target_link_libraries(audio_tests PRIVATE retrolab_core)
   add_test(NAME audio COMMAND audio_tests)
@@ -87,6 +91,7 @@ if(RETROLAB_STUDIO)
       src/studio.cpp
       src/studio_audio.cpp
       src/panel.cpp
+      src/panel_audio.cpp
       src/panel_text.cpp
       src/panel_origin.cpp
       src/panel_ram.cpp

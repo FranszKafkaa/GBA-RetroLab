@@ -202,7 +202,7 @@ Referências: [AGB Programming Manual, Direct Sound](https://mutantstargoat.com/
 | 0.6.4 (alpha) | PWM/DAC variável e reamostragem | Quatro modos e bias/clipping, teste de transição e captura determinística |
 | 0.6.5 (alpha) | Filtro de saída e A/B | DC, passband, rejeição de altas frequências, estéreo e reset testados |
 | 0.6.6 (alpha) | Filtro adaptativo de saída | Taxas independentes/cascata, passband e rejeição de imagens |
-| 0.6.8 (próximo) | Audio Explorer e WAV | Inspecionar A/B e mix, forma de onda, duração/taxa conhecidas, reproduzir/pausar/loop e exportar captura local; validar cabeçalho WAV e número de amostras |
+| 0.6.14 (alpha entregue) | Audio Explorer e WAV | Inspecionar A/B e mix, forma de onda, duração/taxa conhecidas, reproduzir/pausar/loop e exportar captura local; validar cabeçalho WAV e número de amostras |
 | 0.6.x | PSG e recursos | Implementar e testar canais de pulso, onda e ruído conforme documentação técnica; mostrar origem de amostra apenas quando houver evidência. A proveniência causal completa fica para 0.7 |
 
 ## Arquitetura proposta
@@ -221,12 +221,17 @@ Experimentos de Player Discovery nunca devem alimentar a fila de reprodução do
 Studio, gravar arquivos nem duplicar eventos do estado real. Captura, inspeção e
 exportação são operações explícitas; ferramentas de leitura não modificam o jogo.
 
-## Próximo passo: Audio Explorer 0.6.8 e PSG
+## 0.6.14 — Audio Explorer
 
-Expor a janela de eventos e o PCM no Studio para inspeção e captura local:
-formas de onda, canais A/B, mix, duração, taxa de amostragem e exportação WAV.
-Depois implementar os quatro canais PSG com testes de temporização, envoltória,
-varredura, onda e ruído. Não distribuir áudio de jogos comerciais.
+Shift+A abre o Audio Explorer. Espaço roda/pausa; P reproduz a captura, J
+repete, V exporta WAV no diretório de trabalho, C limpa. O painel mantém
+até quatro segundos de amostras estéreo cruas a 32768 Hz, desenha o pico
+mínimo/máximo de cada coluna, apresenta a taxa observada, FIFO e underflows
+de A/B e status dos quatro canais PSG. A prévia usa o filtro de reprodução;
+o WAV preserva PCM cru. A captura é explícita e local, não altera a ROM.
+Ao perder amostras ou trocar de ROM, descarta a sequência anterior. Não
+identifica automaticamente formatos de instrumentos ou sequências
+proprietárias; precisão de PSG e analógica continua experimental.
 
 Os marcos posteriores de 0.7 (proveniência), 0.8 (replay) e 0.9 (RetroMod) devem se
 beneficiar dos mesmos eventos determinísticos, sem antecipar suas implementações.

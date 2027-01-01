@@ -6,7 +6,8 @@ namespace retro {
 // Owns the host stream; the core only sees an emulated PCM buffer.
 class StudioAudio {
     SDL_AudioStream* stream_{};
-    bool active_{}, playing_{};
+    bool active_{}, playing_{}, previewing_{}, looping_{};
+    std::vector<PcmFrame> preview_frames_;
     unsigned filter_mode_{1}; // clean, filter (default), raw
     unsigned underruns_{};
     PlaybackFilter filter_;
@@ -32,6 +33,9 @@ class StudioAudio {
     void update(Bus& bus, bool play);
     void reset(Bus& bus);
     unsigned submit(Bus& bus);
+    bool preview(std::span<const PcmFrame>, bool loop = false);
+    void tick_preview();
+    void stop_preview();
 };
 // Actual playback path with original diagnostic samples, no game ROM.
 void studio_audio_test(bool audible);

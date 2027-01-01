@@ -87,6 +87,8 @@ class Bus {
         return dropped_direct_sound_events_;
     }
     void set_pcm_capture(bool enabled);
+    bool pcm_capture() const { return pcm_capture_; }
+    bool direct_sound_capture() const { return direct_sound_capture_; }
     void clear_pcm_frames();
     std::span<const PcmFrame> pcm_frames() const {
         return pcm_frames_;

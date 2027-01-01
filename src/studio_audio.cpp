@@ -33,7 +33,7 @@ void StudioAudio::fail(Bus& bus) {
     if (stream_)
         SDL_DestroyAudioStream(stream_);
     stream_ = nullptr;
-    active_ = playing_ = false;
+    active_ = playing_ = previewing_ = false;
     bus.set_pcm_capture(false);
 }
 void StudioAudio::reset(Bus& bus) {
@@ -42,7 +42,7 @@ void StudioAudio::reset(Bus& bus) {
     source_filter_.reset();
     filtered_.clear();
     cleaned_.clear();
-    active_ = playing_ = false;
+    active_ = playing_ = previewing_ = false;
     if (stream_ && (!SDL_PauseAudioStreamDevice(stream_) || !SDL_ClearAudioStream(stream_)))
         fail(bus);
 }
@@ -54,12 +54,48 @@ void StudioAudio::update(Bus& bus, bool play) {
         reset(bus);
         return;
     }
+    stop_preview();
     if (!SDL_ClearAudioStream(stream_)) {
         fail(bus);
         return;
     }
     bus.set_pcm_capture(true);
     active_ = true;
+}
+void StudioAudio::stop_preview() {
+    if (!previewing_ || !stream_) return;
+    SDL_PauseAudioStreamDevice(stream_);
+    SDL_ClearAudioStream(stream_);
+    previewing_ = looping_ = false;
+    preview_frames_.clear();
+}
+bool StudioAudio::preview(std::span<const PcmFrame> frames, bool loop) {
+    if (!stream_ || active_ || frames.empty()) return false;
+    stop_preview();
+    PlaybackFilter filter;
+    std::vector<PcmFrame> output;
+    output.reserve(frames.size());
+    for(auto frame:frames) output.push_back(filter.process(frame));
+    if(!SDL_ClearAudioStream(stream_) ||
+       !SDL_PutAudioStreamData(stream_,output.data(),int(output.size()*sizeof(PcmFrame))) ||
+       !SDL_ResumeAudioStreamDevice(stream_)) {
+        SDL_PauseAudioStreamDevice(stream_);
+        SDL_ClearAudioStream(stream_);
+        return false;
+    }
+    previewing_=true;
+    looping_=loop;
+    if(loop) preview_frames_=std::move(output);
+    return true;
+}
+void StudioAudio::tick_preview() {
+    if(!previewing_ || !stream_) return;
+    int queued=SDL_GetAudioStreamQueued(stream_);
+    if(queued<0 || (!looping_ && queued==0)){stop_preview();return;}
+    if(looping_ && queued<prebuffer_bytes && !preview_frames_.empty()) {
+        if(!SDL_PutAudioStreamData(stream_,preview_frames_.data(),int(preview_frames_.size()*sizeof(PcmFrame))))
+            stop_preview();
+    }
 }
 unsigned StudioAudio::submit(Bus& bus) {
     if (!active_ || !stream_)
@@ -204,6 +240,11 @@ void studio_audio_test(bool audible) {
     if (output.active() || !bus.pcm_frames().empty())
         throw std::runtime_error("Audio did not stop on reset");
     if (!audible) {
+        const std::array<PcmFrame,4> clip{{{500,-500},{-500,500},{300,-300},{-300,300}}};
+        if (!output.preview(clip) || !output.previewing_)
+            throw std::runtime_error("Audio clip preview failed");
+        output.stop_preview();
+        if (output.previewing_) throw std::runtime_error("Preview did not stop");
         output.update(bus, true);
         bus.advance(512);
         if (!output.active() || output.submit(bus) != 1)

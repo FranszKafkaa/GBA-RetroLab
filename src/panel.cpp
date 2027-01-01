@@ -10,6 +10,8 @@ using namespace panel_paint;
 
 void Panel::reset_for_rom(bool keep_breakpoint) {
     report = {};
+    audioClip.discontinuity();
+    audioStatus.clear();
     textLab = {};
     reset_text_ocr();
     textEditing = textValueEdit = textSharedEdit = textPreview = textDirty = false;
@@ -175,6 +177,7 @@ bool Panel::key(SDL_Keycode key, const Cpu& cpu, Bus& bus, Coverage& coverage) {
     return true;
 }
 void Panel::click(int x, int y, const Cpu& cpu, const Coverage& coverage, Bus& bus, bool extend) {
+    if (audioOpen) return;
     if (textOpen) {
         sourceDecompressions.assign(coverage.decompressions().begin(),coverage.decompressions().end());
         click_text(x,y,bus,extend); return;
@@ -271,7 +274,7 @@ void Panel::draw(SDL_Renderer* r, SDL_Texture* texture, const Cpu& cpu, const Bu
     const auto& state = cpu.state;
     box(r, 0, 0, width + extra, height, 0x0c1421);
     box(r, 24, 18, 8, 14, teal);
-    text(44, 21, ink, textOpen ? "RETROLAB   /   TEXT LAB" : "RETROLAB   /   DEBUGGER");
+    text(44, 21, ink, audioOpen ? "RETROLAB   /   AUDIO EXPLORER" : textOpen ? "RETROLAB   /   TEXT LAB" : "RETROLAB   /   DEBUGGER");
     text(289, 21, paused ? amber : teal, paused ? "PAUSED" : "RUNNING");
     text(384, 21, muted, "FRAME " + num(bus.video().frames()));
     text(552, 21, muted, "CYCLE " + num(bus.cycles()));
@@ -281,7 +284,11 @@ void Panel::draw(SDL_Renderer* r, SDL_Texture* texture, const Cpu& cpu, const Bu
     SDL_FRect frameSource{0, 0, float(240 + extra / 2), 160};
     SDL_RenderTexture(r, texture, &frameSource, &screen);
     draw_processor(r, cpu, bus, cov);
-    if (textOpen) {
+    if (audioOpen) {
+        SDL_Rect right{extra, 0, width, height};
+        SDL_SetRenderViewport(r, &right);
+        draw_audio(r,bus);
+    } else if (textOpen) {
         draw_text_selection(r);
         SDL_Rect right{extra, 0, width, height};
         SDL_SetRenderViewport(r, &right);
@@ -299,12 +306,15 @@ void Panel::draw(SDL_Renderer* r, SDL_Texture* texture, const Cpu& cpu, const Bu
             draw_coverage(r, bus, cov, currentSprites);
     }
     SDL_SetRenderViewport(r, nullptr);
-    if (textOpen) {
+    if (audioOpen) {
+        text(24, 718, ink, "SHIFT+A AUDIO LAB   SPACE RECORD/PAUSE   P PLAY   J LOOP   V EXPORT WAV   C CLEAR");
+        text(24, 742, muted, "Y MUTE GAME   F PLAYBACK FILTER   N STEP FRAME   I CLOSE   K PNG");
+    } else if (textOpen) {
         text(24, 718, ink, "T TEXT LAB   CLICK WORD   B VISUAL   C CELLS   G DETAILS   ENTER VERIFY/APPLY   U UNDO");
         text(24, 742, muted, "N NEXT FRAME   SPACE RUN   SHIFT+T ARM/THUMB   I DEBUGGER   D PLAYER RAM   K PNG");
     } else {
         text(24, 718, ink,
-             "D PLAYER RAM   T TEXT LAB   L PANEL   I DISPLAY   W SIZE   SPACE RUN   E STEP   N FRAME   G ADDRESS");
+             "D PLAYER RAM   T TEXT LAB   SHIFT+A AUDIO   L PANEL   I DISPLAY   W SIZE   SPACE RUN   E STEP   N FRAME   G ADDRESS");
         text(24, 742, muted,
              "B BREAKPOINT   DEL CLEAR   R RESTART   H TRACE   O OPEN   K PNG   M SOURCE   V FORMAT   SHIFT+T ARM/THUMB");
     }
