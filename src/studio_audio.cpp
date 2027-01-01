@@ -108,7 +108,7 @@ unsigned StudioAudio::submit(Bus& bus) {
     filtered_.resize(frames.size());
     std::transform(frames.begin(), frames.end(), filtered_.begin(),
                    [&](PcmFrame sample) { return filter_.process(sample); });
-    source_filter_.set_source_rate(bus.direct_sound_rate());
+    source_filter_.set_source_rate(bus.psg_audible()?0:bus.direct_sound_rate());
     cleaned_.resize(frames.size());
     std::transform(filtered_.begin(), filtered_.end(), cleaned_.begin(),
                    [&](PcmFrame sample) { return source_filter_.process(sample); });

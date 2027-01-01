@@ -49,7 +49,7 @@ uint16_t Bus::read_io(uint32_t offset) const {
     case 0x82:
         return sound_control_;
     case 0x84:
-        return sound_master_;
+        return sound_master_ | psg_.active_mask(cycles_);
     case 0x86:
     case 0xa0:
     case 0xa2:
@@ -68,6 +68,8 @@ uint16_t Bus::read_io(uint32_t offset) const {
     case 0x208:
         return ime_;
     default:
+        if ((offset >= 0x60 && offset <= 0x80) || (offset >= 0x90 && offset < 0xa0))
+            return psg_.read(offset,cycles_);
         if (offset >= 0x60 && offset < 0xa0)
             return sound_regs_[(offset - 0x60) / 2];
         throw std::runtime_error("Unsupported MMIO read " + hex(io_base + offset));
@@ -166,6 +168,7 @@ void Bus::write_io(uint32_t offset, uint16_t value, uint16_t mask) {
         break;
     case 0x84:
         sound_master_ = merge_bytes(sound_master_) & 128;
+        psg_.master(sound_master_!=0,cycles_);
         break;
     case 0x88: {
         auto old_period = pwm_period();
@@ -201,6 +204,10 @@ void Bus::write_io(uint32_t offset, uint16_t value, uint16_t mask) {
         ime_ = merge_bytes(ime_) & 1;
         break;
     default:
+        if ((offset >= 0x60 && offset <= 0x80) || (offset >= 0x90 && offset < 0xa0)) {
+            psg_.write(offset,value,mask,cycles_);
+            break;
+        }
         if (offset >= 0x60 && offset < 0xa0) {
             auto& reg = sound_regs_[(offset - 0x60) / 2];
             reg = merge_bytes(reg);

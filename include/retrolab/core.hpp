@@ -1,5 +1,6 @@
 #pragma once
 #include "retrolab/audio.hpp"
+#include "retrolab/psg.hpp"
 #include "retrolab/video.hpp"
 #include <array>
 #include <memory>
@@ -74,6 +75,7 @@ class Bus {
     uint8_t fifo_sample(unsigned index) const {
         return fifo_.at(index).sample;
     }
+    bool psg_audible() const {return psg_.audible(cycles_);}
     unsigned direct_sound_rate() const; // highest routed active FIFO timer rate
     // Optional observation buffer; capture never changes emulated state.
     void set_direct_sound_capture(bool enabled);
@@ -139,6 +141,7 @@ class Bus {
     };
     std::array<Fifo, 2> fifo_{};
     uint16_t sound_control_{}, sound_master_{};
+    Psg psg_;
     std::array<uint16_t, 24> link_regs_{};
     std::array<uint16_t, 32> sound_regs_{};
     struct Prefetch {

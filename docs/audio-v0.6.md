@@ -7,6 +7,35 @@ reproduzíveis, sem tornar o core dependente do SDL3. A 0.6 começa pelo Direct 
 (FIFO A/B) e mantém uma fronteira explícita entre áudio observado, dados de origem
 conhecida e formatos desconhecidos.
 
+## 0.6.13 — PSG quatro canais
+
+O core inclui o dispositivo PSG (dois pulsos, Wave RAM de dois bancos e
+ruído LFSR), com comprimento, envelope, sweep do primeiro pulso,
+roteamento e controle de nível estéreo. O clock de oscilação usa ciclos
+da CPU e sequenciador de 512 Hz; o estado continua determinístico quando
+a captura está desabilitada. O mix de PSG unipolar entra no domínio do
+DAC de dez bits junto ao Direct Sound, sem alterar a lógica das FIFO.
+A saída padrão `filter` permanece; `clean` desativa sua etapa adaptativa
+específica de FIFO enquanto há PSG audível.
+
+Medição local do Fire Emblem: os quatro canais são acionados e roteados
+durante a abertura e os controles. Na execução isolada, a contribuição
+dos canais foi medida removendo apenas seu roteamento em uma cópia:
+CH1 no frame 361, CH2 no 365, CH3 no 361, CH4 (ruído) no 1313.
+Foram executados 3300 frames; zero amostras saturaram no PCM filtrado
+nos extremos de 16 bits. Nenhum áudio do jogo foi salvo ou distribuído.
+
+Comparação de caixa-preta com mGBA usando exclusivamente pulsos, padrão
+de onda e ruído sintéticos: em ganho PSG de 100%, normalizando a escala
+PCM diferente entre os emuladores, picos iguais (7680 na escala RetroLab)
+e RMS aproximado. A temporização fina, peculiaridades de wave RAM,
+efeitos de escritas nos envelopes, sweep e circuito analógico ainda
+não são uma reprodução bit-exata do hardware.
+
+Referências: [GBATEK — GBA Sound](https://rust-console.github.io/gbatek-gbaonly/)
+e [Pan Docs — Audio Details](https://gbdev.io/pandocs/Audio_details.html).
+Não há dependência do mGBA no código distribuído.
+
 ## 0.6.6 — Filtro adaptativo anti-imagens (alpha)
 
 Na execução local de 2.340 quadros (~39 s), o pico depois do SDL foi

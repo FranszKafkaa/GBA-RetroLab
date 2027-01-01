@@ -42,6 +42,9 @@ void Bus::clock_pwm(uint64_t cycle) {
                 left += sample;
         }
     }
+    // Mix legacy PSG on the same native PWM grid as both FIFOs.
+    auto psg=psg_.mix(cycle,sound_control_&3);
+    left+=psg[0];right+=psg[1];
     // Ten-bit biased DAC, with 9/8/7/6 effective PWM amplitude bits.
     // Remove the stationary bias in the exported AC audio approximation.
     const int bias = sound_bias() & 0x3fe;
