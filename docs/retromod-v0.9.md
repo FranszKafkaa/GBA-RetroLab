@@ -1,4 +1,4 @@
-# RetroMod 0.9.1 — base de criação de mods
+# RetroMod 0.9 — criação de mods
 
 O primeiro incremento da série 0.9 é **headless**. A sessão mantém uma
 imagem original imutável e outra editável, com undo/redo, reset,
@@ -62,14 +62,25 @@ e [IPS de ZeroSoft](https://zerosoft.zophar.net/ips.php).
 
 ## Próximas etapas
 
-Integração visual com Resource Lab, seleção de origem confirmada de
-gráficos/paletas, preview e undo no Studio, importação de spritesheets,
-recursos comprimidos e expansão de ROM quando apropriado. A 0.9.1 não
-promete edição de todo tipo de recurso ou mod automático para qualquer jogo.
+O editor visual da 0.9.2 é descrito abaixo. Próximas etapas são a importação
+de spritesheets completos, mapeamento de animações, recursos comprimidos e
+expansão de ROM quando apropriado. Não promete edição de todo tipo de recurso
+ou mod automático para qualquer jogo.
 
 Validação inicial: 16/16 testes Linux headless e 16/16 com ASan/UBSan
 (detecção de vazamentos desativada porque o sandbox não permite ptrace).
 Inclui fixtures binárias independentes com CRC, rejeição de patches
 malformados, roundtrip de tiles/paletas, proteção contra sobrescrita
-e execução de preview por CLI. Validação macOS/SDL pendente porque
-o Mac estava offline.
+e execução de preview por CLI. A validação posterior no macOS aprovou 21/21
+testes na 0.9.1 e 22/22 na 0.9.2.
+
+
+## Studio 0.9.2: edição visual
+
+1. Abra uma ROM local e pressione `Shift+R` para observar a origem de um recurso; `Shift+M` abre RetroMod (também diretamente).
+2. Clique em um pixel. Um tile de 4/8bpp só fica editável se **todos** os bytes tiverem origem ROM contígua observada, sem descompressão, preenchimento ou cadeia truncada, anterior à renderização e com valores iguais ao original. Paletas ou pixels RGB555 são verificados individualmente.
+3. Clique em uma cor e depois no pixel do tile editado; `1/2`, `3/4`, `5/6` alteram os canais RGB da cor com origem confirmada. `U` desfaz, `J` refaz, `C` restaura (também reversível).
+4. `L` importa IPS/BPS ou um único tile bruto `.bin`, `.4bpp`, `.8bpp` de tamanho exato. BPS valida CRC da imagem de entrada; IPS não tem checksum e deve ser usado apenas na revisão correta. `V` exporta BPS exclusivo no diretório de execução. Se existir uma pasta local `mods/`, o seletor de `L` abrirá nela; ela é ignorada pelo Git.
+5. `P` inicia a ROM modificada numa máquina separada, do reset. `Shift+M` volta à máquina original pausada. O estado da partida não é transferido para a prévia e o arquivo original nunca é sobrescrito.
+
+Não há inferência automática de uma entidade inteira ou tabela de animações. Um tile pode ser compartilhado por múltiplas cenas; use o preview antes de distribuir. Dados comprimidos ou dinâmicos permanecem somente leitura.

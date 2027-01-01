@@ -107,6 +107,6 @@ void Panel::draw_resource(SDL_Renderer* r,const Bus& bus,const Coverage& cov) {
     label(r,548,577,teal,"PPU -> selected pixel (top visible layer)");
     label(r,548,608,muted,"LZ77 points to compressed block, not a literal byte.");
     label(r,548,630,muted,"A RAM source without earlier evidence is not a ROM match.");
-    label(r,548,652,muted,"Other blend layers and transformed CPU data may be unknown.");
+    label(r,548,652,muted,"SHIFT+M opens RetroMod for verified raw resources.");
 }
 } // namespace retro

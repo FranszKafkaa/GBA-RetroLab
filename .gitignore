@@ -9,3 +9,6 @@ cmake-build-*/
 # Local mod exports (share patches deliberately, never by accident).
 *.ips
 *.bps
+
+# Private local mod collection (never publish user ROMs or artwork).
+/mods/

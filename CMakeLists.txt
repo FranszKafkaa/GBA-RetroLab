@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(RetroLab VERSION 0.9.1 LANGUAGES CXX)
+project(RetroLab VERSION 0.9.2 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -39,6 +39,7 @@ endif()
 add_library(retrolab_debug
   src/debug.cpp
   src/provenance.cpp
+  src/mod_resource.cpp
   src/timeline.cpp
   src/text_lab.cpp
   src/text_isolation.cpp
@@ -72,6 +73,9 @@ if(BUILD_TESTING)
   add_executable(provenance_tests tests/provenance_tests.cpp)
   target_link_libraries(provenance_tests PRIVATE retrolab_debug)
   add_test(NAME provenance COMMAND provenance_tests)
+  add_executable(mod_resource_tests tests/mod_resource_tests.cpp)
+  target_link_libraries(mod_resource_tests PRIVATE retrolab_debug)
+  add_test(NAME mod_resource COMMAND mod_resource_tests)
   add_executable(debug_tests tests/debug_tests.cpp)
   target_link_libraries(debug_tests PRIVATE retrolab_debug)
   add_test(NAME coverage COMMAND debug_tests)
@@ -117,6 +121,7 @@ if(RETROLAB_STUDIO)
       src/panel.cpp
       src/panel_audio.cpp
       src/panel_resource.cpp
+      src/panel_mod.cpp
       src/panel_time.cpp
       src/panel_text.cpp
       src/panel_origin.cpp
@@ -135,7 +140,7 @@ if(RETROLAB_STUDIO)
     else()
       target_sources(retrolab_ocr PRIVATE src/text_ocr_stub.cpp)
     endif()
-    target_link_libraries(retrolab_studio PRIVATE retrolab_debug retrolab_ocr SDL3::SDL3)
+    target_link_libraries(retrolab_studio PRIVATE retrolab_debug retrolab_mod retrolab_ocr SDL3::SDL3)
     if(BUILD_TESTING)
       add_executable(text_ocr_tests tests/text_ocr_tests.cpp)
       target_link_libraries(text_ocr_tests PRIVATE retrolab_ocr)

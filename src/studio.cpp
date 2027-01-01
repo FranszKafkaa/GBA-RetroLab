@@ -6,6 +6,8 @@
 #include <filesystem>
 #include <chrono>
 #include <charconv>
+#include <cstdio>
+#include <cctype>
 #include <fstream>
 #include <iostream>
 #include <memory>
@@ -15,7 +17,25 @@
 namespace {
 using namespace retro;
 std::mutex requested_rom_mutex;
-std::string requested_rom_path;
+std::string requested_rom_path,requested_mod_path;
+bool mod_dialog_done=false;
+void SDLCALL accept_mod_dialog(void*,const char* const* paths,int) {
+    std::lock_guard lock(requested_rom_mutex);
+    requested_mod_path=paths&&*paths?*paths:"";mod_dialog_done=true;
+}
+std::vector<uint8_t> read_mod_file(const std::string& path) {
+    std::ifstream in(path,std::ios::binary|std::ios::ate);auto size=in.tellg();
+    if(size<=0||uint64_t(size)>mod_patch_limit)throw std::runtime_error("Invalid mod file size.");
+    std::vector<uint8_t> data(static_cast<std::size_t>(size));in.seekg(0);
+    if(!in.read(reinterpret_cast<char*>(data.data()),size))throw std::runtime_error("Cannot read mod file.");
+    return data;
+}
+void export_mod_file(const std::string& path,std::span<const uint8_t> data) {
+    auto* f=std::fopen(path.c_str(),"wbx");
+    if(!f)throw std::runtime_error("Cannot create a new patch file.");
+    auto written=std::fwrite(data.data(),1,data.size(),f);
+    if(std::fclose(f)!=0||written!=data.size()) {std::filesystem::remove(path);throw std::runtime_error("Patch write failed.");}
+}
 void SDLCALL accept_rom_dialog(void*, const char* const* paths, int) {
     if (paths && *paths) {
         std::lock_guard lock(requested_rom_mutex);
@@ -53,8 +73,9 @@ struct Machine {
     };
     std::optional<OriginUndo> originUndo;
     bool stopped{};
-    explicit Machine(const std::string& path, const char* vectors)
-        : bus(load(path)), cpu(bus), coverage(bus.rom_size()) {
+    explicit Machine(const std::string& path, const char* vectors):Machine(load(path),vectors) {}
+    explicit Machine(std::vector<uint8_t> image,const char* vectors)
+        : bus(std::move(image)), cpu(bus), coverage(bus.rom_size()) {
         if (vectors)
             bus.map_vectors(load(vectors));
     }
@@ -128,6 +149,11 @@ void studio(std::string path, const char* vectors, bool smoke, bool inspect, boo
     StudioAudio audio(!smoke && !inspect);
     bool muted = false;
     Panel panel;
+    std::unique_ptr<Machine> modOriginal;
+    std::optional<Panel> modOriginalPanel;
+    struct ModImportContext {std::string rom;std::optional<std::size_t> tile;unsigned depth;};
+    std::optional<ModImportContext> modImportContext;
+    std::string modDialogDirectory;
     auto initialize_discovery_cache = [&] {
         if (smoke || inspect)
             return;
@@ -151,6 +177,7 @@ void studio(std::string path, const char* vectors, bool smoke, bool inspect, boo
             panel.editing = false;
             panel.timeOpen = false;
             panel.resourceOpen = false;
+            panel.modOpen=false;
             panel.audioOpen = false;
             audio.stop_preview();
             panel.close_text();
@@ -162,6 +189,14 @@ void studio(std::string path, const char* vectors, bool smoke, bool inspect, boo
             SDL_SetRenderLogicalPresentation(renderer, Panel::width + panel.extra, Panel::height,
                                              panel.visible ? SDL_LOGICAL_PRESENTATION_LETTERBOX
                                                            : SDL_LOGICAL_PRESENTATION_DISABLED));
+    };
+    auto confirm_quit = [&] {
+        const Panel& original=modOriginalPanel?*modOriginalPanel:panel;
+        if(!original.modChanged||original.modSaved)return true;
+        const SDL_MessageBoxButtonData buttons[]={{SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT,0,"Keep editing"},{0,1,"Discard unsaved edits"}};
+        const SDL_MessageBoxData dialog{SDL_MESSAGEBOX_WARNING,window,"Unsaved RetroMod edits",
+            "Export a BPS patch before quitting, or discard the detached changes. The ROM file is unchanged.",2,buttons,nullptr};
+        int answer=0;return SDL_ShowMessageBox(&dialog,&answer)&&answer==1;
     };
     auto toggle = [&] {
         panel.visible = !panel.visible;
@@ -180,7 +215,7 @@ void studio(std::string path, const char* vectors, bool smoke, bool inspect, boo
         SDL_Event e;
         while (SDL_PollEvent(&e)) {
             if (e.type == SDL_EVENT_QUIT)
-                running = false;
+                running = !confirm_quit();
             if (e.type == SDL_EVENT_DROP_FILE && e.drop.data) {
                 std::lock_guard lock(requested_rom_mutex);
                 requested_rom_path = e.drop.data;
@@ -208,6 +243,41 @@ void studio(std::string path, const char* vectors, bool smoke, bool inspect, boo
                 if (editing && !panel.textEditing)
                     SDL_StopTextInput(window);
                 continue;
+            }
+            // Shift+M returns from the detached play session, or opens the editor.
+            if(e.key.key==SDLK_M && (e.key.mod&SDL_KMOD_SHIFT) && !panel.editing) {
+                if(modOriginal) {
+                    audio.reset(machine->bus);machine=std::move(modOriginal);
+                    panel=std::move(*modOriginalPanel);modOriginalPanel.reset();
+                    machine->bus.set_trace(panel.tracking?&machine->coverage:nullptr);
+                    panel.visible=true;panel.modOpen=true;
+                    paused=true;step=instruction=false;update_window_layout();
+                    copy_rgb_frame(*machine,pixels,aspect);status="Original paused game restored.";
+                    continue;
+                }
+                if(!panel.visible)toggle();
+                if(panel.modOpen){panel.modOpen=false;panel.resourceOpen=true;continue;}
+                try {
+                    auto live=machine->bus.text_region(rom_base);
+                    if(!panel.modSession) {
+                        auto original=load(path);
+                        if(!std::equal(live.begin(),live.end(),original.begin(),original.end()))
+                            throw std::runtime_error("Live ROM differs from original file; restart before opening RetroMod.");
+                        panel.modSession.emplace(std::move(original));panel.modChanged=0;panel.modSaved=false;
+                    } else if(!std::equal(live.begin(),live.end(),panel.modSession->original().begin(),panel.modSession->original().end()))
+                        throw std::runtime_error("Live ROM differs from RetroMod base; restart before selecting resources.");
+                    panel.close_text();panel.resourceOpen=panel.audioOpen=panel.timeOpen=false;audio.stop_preview();
+                    panel.modOpen=true;paused=true;
+                    if(!machine->bus.video().has_source_frame())step=true;
+                    panel.select_mod_resource(machine->bus,machine->coverage);
+                } catch(const std::exception& ex){status=ex.what();}
+                continue;
+            }
+            if(modOriginal && (e.key.key==SDLK_O||(e.key.key==SDLK_R&&!(e.key.mod&SDL_KMOD_SHIFT)))) {status="Shift+M returns to original before opening/restarting.";continue;}
+            if(panel.modOpen) {
+                if(panel.mod_key(e.key.key)){paused=true;continue;}
+                if(e.key.key==SDLK_D||e.key.key==SDLK_T||
+                   (e.key.mod&SDL_KMOD_SHIFT&&(e.key.key==SDLK_A||e.key.key==SDLK_B||e.key.key==SDLK_R)))panel.modOpen=false;
             }
             if(e.key.key==SDLK_B && (e.key.mod&SDL_KMOD_SHIFT) && !panel.editing) {
                 if(!panel.visible) toggle();
@@ -302,11 +372,11 @@ void studio(std::string path, const char* vectors, bool smoke, bool inspect, boo
                 if(panel.resourceOpen&&!machine->bus.video().has_source_frame()) step=true;
                 continue;
             }
-            if(panel.resourceOpen) {
+            if(panel.resourceOpen || panel.modOpen) {
                 if(e.key.key==studio_keys::trace) {
                     panel.key(e.key.key,machine->cpu,machine->bus,machine->coverage);continue;
                 }
-                if(e.key.key==SDLK_J) {
+                if(!panel.modOpen&&e.key.key==SDLK_J) {
                     panel.resourceByte^=1;panel.resourceNode=0;continue;
                 }
                 if(e.key.key==SDLK_D || e.key.key==SDLK_T) panel.resourceOpen=false;
@@ -361,7 +431,7 @@ void studio(std::string path, const char* vectors, bool smoke, bool inspect, boo
                 toggle();
                 continue;
             }
-            if (panel.visible && !panel.audioOpen && !panel.resourceOpen && !panel.timeOpen &&
+            if (panel.visible && !panel.audioOpen && !panel.resourceOpen && !panel.timeOpen && !panel.modOpen &&
                 panel.key(e.key.key, machine->cpu, machine->bus, machine->coverage))
                 continue;
             switch (e.key.key) {
@@ -375,7 +445,8 @@ void studio(std::string path, const char* vectors, bool smoke, bool inspect, boo
                     restart = true;
                 break;
             case SDLK_ESCAPE:
-                running = false;
+                if(panel.modOpen){panel.modOpen=false;panel.resourceOpen=true;}
+                else running = !confirm_quit();
                 break;
             case SDLK_SPACE:
                 audio.stop_preview();
@@ -406,23 +477,83 @@ void studio(std::string path, const char* vectors, bool smoke, bool inspect, boo
                     save(pixels, status.c_str(), aspect);
                 } catch (const std::exception& err) {
                     status = err.what();
+                    if(panel.modOpen)panel.modStatus=status;
                 }
                 break;
             }
         }
         if (!running)
             break;
-        std::string next;
+        std::string next,modInput;bool modDialogDone=false;
         {
             std::lock_guard lock(requested_rom_mutex);
-            next.swap(requested_rom_path);
+            next.swap(requested_rom_path);modInput.swap(requested_mod_path);modDialogDone=mod_dialog_done;mod_dialog_done=false;
         }
         try {
+            try {
+            if(panel.modImportRequested) {
+                panel.modImportRequested=false;
+                if(modImportContext)panel.modStatus="A mod file dialog is already open.";
+                else {
+                    modImportContext=ModImportContext{path,panel.modTile,panel.modDepth};
+                    static const SDL_DialogFileFilter filters[]={{"Mod patch / raw tile","bps;ips;bin;4bpp;8bpp"},{"All files","*"}};
+                    auto local=std::filesystem::current_path()/"mods";
+                    modDialogDirectory=std::filesystem::is_directory(local)?local.string():"";
+                    SDL_ShowOpenFileDialog(accept_mod_dialog,nullptr,window,filters,2,modDialogDirectory.empty()?nullptr:modDialogDirectory.c_str(),false);
+                }
+            }
+            if(modDialogDone) {
+                auto context=modImportContext;modImportContext.reset();
+                if(!modInput.empty()&&panel.modOpen) {
+                auto bytes=read_mod_file(modInput);auto ext=std::filesystem::path(modInput).extension().string();
+                std::transform(ext.begin(),ext.end(),ext.begin(),[](unsigned char c){return char(std::tolower(c));});
+                bool tile=ext==".bin"||ext==".4bpp"||ext==".8bpp";
+                if(!context||context->rom!=path||
+                   (tile&&(context->tile!=panel.modTile||context->depth!=panel.modDepth)))
+                    throw std::runtime_error("Import selection changed; choose the file again.");
+                if((ext==".4bpp"&&panel.modDepth!=4)||(ext==".8bpp"&&panel.modDepth!=8))
+                    throw std::runtime_error("Imported tile bit depth differs from selection.");
+                panel.import_mod(bytes,tile);
+                }
+            }
+            if(panel.modExportRequested) {
+                panel.modExportRequested=false;
+                if(!panel.modChanged)panel.modStatus="Edit or import a patch first.";
+                else {
+                    auto stamp=std::chrono::system_clock::now().time_since_epoch().count();
+                    auto filename="retrolab-mod-"+std::to_string(stamp)+".bps";
+                    export_mod_file(filename,panel.modSession->export_patch(PatchFormat::bps));
+                    panel.modSaved=true;panel.modStatus="Exported "+filename;
+                }
+            }
+            if(panel.modPreviewRequested) {
+                panel.modPreviewRequested=false;
+                if(!panel.modChanged)panel.modStatus="No edited bytes to preview.";
+                else {
+                    auto image=panel.modSession->image();
+                    auto preview=std::make_unique<Machine>(std::vector<uint8_t>(image.begin(),image.end()),vectors);
+                    audio.reset(machine->bus);modOriginal=std::move(machine);machine=std::move(preview);
+                    machine->bus.set_trace(panel.tracking?&machine->coverage:nullptr);
+                    bool trace=panel.tracking;
+                    modOriginalPanel.emplace(std::move(panel));panel=Panel{};panel.tracking=trace;panel.visible=false;
+                    paused=false;step=instruction=false;update_window_layout();pixels.fill(0);
+                    status="MOD PREVIEW: Shift+M restores original game.";
+                }
+            }
+            } catch(const std::exception& err) {
+                panel.modStatus=err.what();status=panel.modStatus;
+            }
+            if(modOriginal){restart=false;if(!next.empty()){next.clear();status="Shift+M restores original before opening another ROM.";}}
             if (restart)
                 next = path;
             if (!next.empty()) {
-                machine = std::make_unique<Machine>(next, vectors);
-                machine->bus.set_pixel_capture(smoke || panel.textOpen || panel.resourceOpen);
+                if(next!=path&&panel.modChanged&&!panel.modSaved) {status="Export or reset RetroMod before opening another ROM.";next.clear();}
+            }
+            if (!next.empty()) {
+                auto replacement=std::make_unique<Machine>(next,vectors);
+                if(next!=path){panel.modSession.reset();panel.modChanged=0;panel.modSaved=false;modImportContext.reset();}
+                machine=std::move(replacement);
+                machine->bus.set_pixel_capture(smoke || panel.textOpen || panel.resourceOpen || panel.modOpen);
                 SDL_StopTextInput(window);
                 audio.reset(machine->bus);
                 initialize_discovery_cache();
@@ -519,7 +650,7 @@ void studio(std::string path, const char* vectors, bool smoke, bool inspect, boo
                 panel.sourceUndoAvailable=machine->originUndo.has_value();
             }
             // Pay the per-pixel provenance cost only while Text Lab is open.
-            machine->bus.set_pixel_capture(smoke || panel.textOpen || panel.resourceOpen);
+            machine->bus.set_pixel_capture(smoke || panel.textOpen || panel.resourceOpen || panel.modOpen);
             audio.update(machine->bus, !paused && !muted && speed == 2 && !step && !instruction);
             if(panel.audioOpen) {
                 if(!machine->bus.pcm_capture()) machine->bus.set_pcm_capture(true);
@@ -529,7 +660,7 @@ void studio(std::string path, const char* vectors, bool smoke, bool inspect, boo
                 if(machine->bus.direct_sound_capture()) machine->bus.set_direct_sound_capture(false);
             }
             if (!paused || step || instruction) {
-                panel.resourcePixel={};
+                panel.resourcePixel={};panel.clear_mod_selection();
                 panel.timeWatch.reset();panel.timeWatchStatus.clear();
                 auto keys=uint16_t(read_gba_buttons());
                 machine->originUndo.reset();
@@ -589,6 +720,7 @@ void studio(std::string path, const char* vectors, bool smoke, bool inspect, boo
                 throw;
             paused = true;
             status = err.what();
+            if(panel.modOpen)panel.modStatus=status;
         }
         // Breakpoints, exceptions, ROM changes, pause and non-native speed
         // must never leave queued sound from a previous emulated state.
@@ -611,7 +743,7 @@ void studio(std::string path, const char* vectors, bool smoke, bool inspect, boo
             panel.sourceDecompressions.assign(events.begin(),events.end());
             panel.poll_text_ocr(machine->bus,paused);
         }
-        bool refresh = paused && panel.visible && !panel.textOpen && !panel.audioOpen && !panel.resourceOpen && !panel.timeOpen && panel.ramOpen && !panel.manualScan;
+        bool refresh = paused && panel.visible && !panel.textOpen && !panel.audioOpen && !panel.resourceOpen && !panel.timeOpen && !panel.modOpen && panel.ramOpen && !panel.manualScan;
         machine->detector.update(machine->bus, machine->cpu.state,
                                  !inspect && !smoke && (!paused || refresh), refresh);
         panel.busy = machine->detector.running();
@@ -687,6 +819,8 @@ void studio(std::string path, const char* vectors, bool smoke, bool inspect, boo
             static unsigned iteration = 0;
             static uint64_t beforeInstruction = 0, beforeTextCycles = 0;
             static uint32_t textAddress = 0;
+            static uint64_t originalModHash=0;
+            static std::size_t testModOffset=0;
             static uint16_t oldTextValue = 0, newTextValue = 0;
             ++iteration;
             auto key_event = [](SDL_Keycode code, SDL_Keymod mod = SDL_KMOD_NONE) {
@@ -901,6 +1035,52 @@ void studio(std::string path, const char* vectors, bool smoke, bool inspect, boo
             if(iteration==30) {
                 if(!panel.timeWatch || panel.timeWatch->address!=vram_base || panel.timeWatch->frame!=3)
                     throw std::runtime_error("Time Travel memory inspector failed");
+                key_event(SDLK_M,SDL_KMOD_SHIFT);key_event(SDLK_R);continue;
+            }
+            if(iteration==31 || iteration==32) {
+                if(!panel.modOpen||!panel.modSession)throw std::runtime_error("RetroMod did not open");
+                key_event(SDLK_N);continue;
+            }
+            if(iteration==33) {
+                panel.click(64,88,machine->cpu,machine->coverage,machine->bus);
+                if(!panel.modColorCount||!panel.modPalette[0])throw std::runtime_error("RetroMod verified RGB bitmap origin missing");
+                originalModHash=machine_hash(machine->bus,machine->cpu.state);
+                testModOffset=*panel.modPalette[0];
+                key_event((panel.mod_color(0)&31)==31?SDLK_1:SDLK_2);continue;
+            }
+            if(iteration==34) {
+                if(!panel.modChanged||machine_hash(machine->bus,machine->cpu.state)!=originalModHash)
+                    throw std::runtime_error("RetroMod edit isolation failed");
+                key_event(SDLK_U);continue;
+            }
+            if(iteration==35) {
+                if(panel.modChanged)throw std::runtime_error("RetroMod undo failed");
+                key_event(SDLK_J);continue;
+            }
+            if(iteration==36) {
+                if(!panel.modChanged)throw std::runtime_error("RetroMod redo failed");
+                key_event(SDLK_V);continue;
+            }
+            if(iteration==37) {
+                if(!panel.modStatus.starts_with("Exported retrolab-mod-"))throw std::runtime_error("RetroMod export failed");
+                auto file=panel.modStatus.substr(9);
+                auto patch=read_mod_file(file);
+                auto output=apply_patch(panel.modSession->original(),patch);
+                std::filesystem::remove(file);
+                if(!std::equal(output.begin(),output.end(),panel.modSession->image().begin()))throw std::runtime_error("RetroMod export round-trip failed");
+                panel.modSession->reset();panel.import_mod(patch,false);
+                if(!std::equal(output.begin(),output.end(),panel.modSession->image().begin()))throw std::runtime_error("RetroMod import failed");
+                key_event(SDLK_P);continue;
+            }
+            if(iteration==38) {
+                if(!modOriginal||machine_hash(modOriginal->bus,modOriginal->cpu.state)!=originalModHash||
+                   machine->bus.peek(rom_base+uint32_t(testModOffset),2)==modOriginal->bus.peek(rom_base+uint32_t(testModOffset),2))
+                    throw std::runtime_error("RetroMod detached playable preview failed");
+                key_event(SDLK_M,SDL_KMOD_SHIFT);continue;
+            }
+            if(iteration==39) {
+                if(modOriginal||!panel.modOpen||machine_hash(machine->bus,machine->cpu.state)!=originalModHash||!panel.modChanged)
+                    throw std::runtime_error("RetroMod original machine restoration failed");
                 break;
             }
             SDL_Event key{};

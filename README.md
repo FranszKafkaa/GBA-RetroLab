@@ -6,7 +6,7 @@
 
 **Explore o Game Boy Advance por dentro. Um emulador escrito do zero para quem quer entender jogos, não apenas executá-los.**
 
-`C++23` · `SDL3` · `ARM7TDMI` · `v0.9.1-alpha`
+`C++23` · `SDL3` · `ARM7TDMI` · `v0.9.2-alpha`
 
 [O que é](#o-que-é-o-retrolab) · [Recursos](#recursos) · [Começar](#começar) · [Arquitetura](#arquitetura) · [Roadmap](#roadmap)
 
@@ -35,7 +35,7 @@ Imagine poder pausar um jogo, seguir as instruções ARM/THUMB que ele executa, 
 | **Resource Explorer** | Inspecionar o mapa de cobertura de ROM, bytes, transferências DMA e prévias gráficas. | Disponível, parcial |
 | **Automatic Player Discovery** | Detectar candidatos a coordenadas X/Y e rastrear os PCs que leem e escrevem na RAM. | Experimental |
 | **Direct Sound / FIFO** | Eventos PCM de 8 bits, ciclos, timers, nível da FIFO e requisições DMA. | Experimental |
-| **RetroMod (base)** | Sessão reversível de edição, tiles brutos 4/8 bpp, RGB555, patches IPS/BPS e preview headless; editor visual ainda pendente. | Alpha (0.9.1) |
+| **RetroMod** | Editor visual de recursos brutos verificados, tiles 4/8 bpp, RGB555, patches IPS/BPS, undo/redo e preview jogável isolado. | Alpha (0.9.2) |
 | **Time Travel** | Shift+B: histórico de até 601 frames, checkpoints, replay com hash de estado, rewind/forward, ramificação e inspeção de escritas. | Alpha (0.8) |
 | **Resource Lab** | Shift+R: clique em um pixel e navegue por dados, mapa/OAM, paleta e cadeias de DMA, LZ77 e cópias verificadas até a ROM. | Alpha (0.7) |
 | **Audio Explorer** | Shift+A abre captura estéreo de até 4 segundos, waveform, eventos FIFO e status PSG, reprodução/loop e exportação WAV local. | Experimental (0.6.14) |
@@ -81,7 +81,7 @@ O mecanismo não depende de uma tabela fixa de endereços por ROM. Mesmo assim, 
 
 ### RetroMod: criar patches sem mexer na ROM original
 
-A primeira versão do RetroMod disponibiliza operações headless sobre uma ROM local.
+A primeira versão do RetroMod disponibiliza operações headless sobre uma ROM local. A 0.9.2 acrescenta `Shift+M` no Studio: selecione um pixel, edite o tile ou a cor cuja origem ROM foi verificada, importe um tile bruto/patch com `L`, exporte BPS com `V` e teste em uma máquina isolada com `P`. `Shift+M` retorna à partida original.
 Use offsets conhecidos do Resource Lab e exporte apenas o patch (BPS é preferível,
 pois valida os CRCs). Exemplo com offset **fictício** de um arquivo de teste:
 
@@ -90,8 +90,8 @@ pois valida os CRCs). Exemplo com offset **fictício** de um arquivo de teste:
 ./build/cmake/retrolab mod apply base.gba meu-mod.bps nova-copia.gba
 ```
 
-A ROM original nunca é sobrescrita. O editor visual e a identificação de
-gráficos comprimidos ainda estão em desenvolvimento.
+A ROM original nunca é sobrescrita. A edição de sprites completos, animações e
+gráficos comprimidos ainda está em desenvolvimento.
 
 [Guia do RetroMod](docs/retromod-v0.9.md)
 
@@ -247,7 +247,7 @@ Se você quer compreender ou contribuir com o código, comece pelo **[guia de le
 
 ## Validação
 
-O RetroLab usa programas sintéticos originais, casos de CPU, barramento, periféricos, pixel rendering, debugger e descoberta automática. A validação local da v0.8.0 no macOS aprovou os 19 testes do CTest com Studio. A v0.9.1 foi validada em Linux headless (16 testes, incluindo RetroMod e CLI); a validação do Studio no Mac está pendente. A suíte headless inclui o mixer, a temporização Direct Sound e os quatro PSG. O workflow de CI executa a suíte headless sem SDL, ROM comercial ou BIOS.
+O RetroLab usa programas sintéticos originais, casos de CPU, barramento, periféricos, pixel rendering, debugger e descoberta automática. A validação local da v0.8.0 no macOS aprovou os 19 testes do CTest com Studio. A v0.9.1 foi validada em Linux headless (16 testes, incluindo RetroMod e CLI); a validação do Studio no Mac aprovou 21 testes na 0.9.1. A 0.9.2 acrescenta um teste da origem literal de recursos e amplia o smoke test do editor visual. A suíte headless inclui o mixer, a temporização Direct Sound e os quatro PSG. O workflow de CI executa a suíte headless sem SDL, ROM comercial ou BIOS.
 
 O detector é testado com coordenadas independentes, coordenadas acopladas, escritas condicionais a direções e formatos de ponto fixo alternativos. Existe ainda um replay opcional usando uma ROM local fornecida pelo usuário, sem uma tabela prévia de endereços.
 
@@ -286,8 +286,9 @@ persistente em arquivos entre sessões ainda está no roadmap.
 | v0.6.14 | Audio Explorer: captura, waveform, FIFO, PSG, reprodução e WAV | [Entregue](docs/audio-v0.6.md#0614--audio-explorer) |
 | v0.7 | Proveniência: rastrear ROM → RAM → VRAM → pixel | [Entregue](docs/provenance-v0.7.md) |
 | v0.8 | RetroTrace temporal: snapshots, replay determinístico e alterações de memória | [Entregue](docs/timeline-v0.8.md) |
-| v0.9.1 | Base RetroMod: sessão, tiles, paletas, IPS/BPS e CLI | [Alpha atual](docs/retromod-v0.9.md) |
-| v0.9.x | RetroMod visual: selecionar recursos, importar arte e pré-visualizar em Studio | Em desenvolvimento |
+| v0.9.1 | Base RetroMod: sessão, tiles, paletas, IPS/BPS e CLI | [Alpha anterior](docs/retromod-v0.9.md) |
+| v0.9.2 | RetroMod visual: recursos literais, tile bruto, patch e preview isolado | [Alpha atual](docs/retromod-v0.9.md) |
+| v0.9.x | Sprites completos, dados comprimidos e fluxos de importação de arte | Em desenvolvimento |
 | Futuro | RetroRecompiler para blocos ARM/THUMB e RetroNetplay experimental | Planejado |
 | Futuro | [RetroLab PS1](docs/roadmap.md#future-platform-playstation): core PlayStation independente com paridade das ferramentas do GBA | Planejado |
 

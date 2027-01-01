@@ -108,3 +108,11 @@ formatador é opcional: compilar não instala ferramentas adicionais.
 - `mod_session.cpp`: imagem original imutável, alterações, histórico limitado e exportação.
 - `mod_graphics.cpp`: codificação/decodificação de tiles 4bpp/8bpp e paletas RGB555 em offsets conhecidos.
 - `mod_cli.cpp`: comandos headless, saída exclusiva e preview em memória.
+
+
+### RetroMod visual (0.9.2)
+
+- `mod_resource.cpp`: prova literal, por byte, das origens ROM; recusa cópias truncadas, transformadas e posteriores à renderização.
+- `panel_mod.cpp`: editor de tiles/paleta isolado e importação via `ModSession`.
+- `studio.cpp`: `Shift+M`, exportação exclusiva BPS e preview em máquina independente com retorno à partida original.
+- `mod_resource_tests.cpp` e smoke do Studio: prova de origem, undo/redo, exportação e restauração determinística.

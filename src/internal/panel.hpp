@@ -5,6 +5,8 @@
 #include "retrolab/text_lab.hpp"
 #include "text_ocr.hpp"
 #include "retrolab/text_origin.hpp"
+#include "retrolab/mod.hpp"
+#include "retrolab/mod_resource.hpp"
 #include <future>
 #include <SDL3/SDL.h>
 #include <optional>
@@ -36,8 +38,24 @@ struct Panel {
     void draw_resource(SDL_Renderer*,const Bus&,const Coverage&);
     void click_resource(int x,int y,const Bus&,const Coverage&);
     uint32_t resource_address() const;
+    bool modOpen{},modImportRequested{},modExportRequested{},modPreviewRequested{};
+    std::optional<ModSession> modSession;
+    std::optional<std::size_t> modTile;
+    unsigned modDepth{},modColor{},modColorCount{};
+    std::size_t modChanged{};
+    bool modSaved{};
+    std::array<std::optional<std::size_t>,256> modPalette{};
+    std::array<uint16_t,256> modOriginalColors{};
+    std::string modStatus;
+    void clear_mod_selection();
+    void select_mod_resource(const Bus&,const Coverage&);
+    void click_mod(int,int,const Bus&,const Coverage&);
+    void draw_mod(SDL_Renderer*) const;
+    bool mod_key(SDL_Keycode);
+    void import_mod(std::span<const uint8_t>,bool raw_tile);
+    uint16_t mod_color(unsigned,bool original=false)const;
     bool audioOpen{};
-    AudioClip audioClip;
+    AudioClip audioClip{};
     std::string audioStatus;
     void draw_audio(SDL_Renderer*, const Bus&);
     bool textOpen{}, textEditing{}, textValueEdit{}, textSharedEdit{}, textPreview{}, textDirty{};
