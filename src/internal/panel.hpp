@@ -2,6 +2,7 @@
 #include "retrolab/discovery.hpp"
 #include "retrolab/text_lab.hpp"
 #include "text_ocr.hpp"
+#include "retrolab/text_origin.hpp"
 #include <future>
 #include <SDL3/SDL.h>
 #include <optional>
@@ -24,6 +25,23 @@ struct Panel {
     int textPickX{}, textPickY{};
     uint64_t textOcrFrame=UINT64_MAX, textJobFrame=UINT64_MAX, textAccurateFrame=UINT64_MAX;
     bool textJobAccurate{}, textApplied{};
+    bool textSourceMode=true, sourceVerifyRequested{}, sourceApplyRequested{}, sourceUndoRequested{};
+    bool sourceUndoAvailable{};
+    uint64_t sourceExpectedCycles{};
+    CpuState sourceExpectedCpu{};
+    std::vector<TextCandidate> sourceCandidates;
+    std::optional<TextCandidate> sourceConfirmed;
+    uint32_t sourceReader{};
+    std::future<TextReplayResult> sourceJob;
+    std::shared_ptr<std::atomic_bool> sourceCancel;
+    std::optional<TextReplayResult> sourcePreview;
+    void reset_text_origin();
+    void refresh_source_candidates(const Bus&);
+    void start_source_preview(const TextHistory&,const Bus&,const CpuState&);
+    void poll_source_preview(const Bus&,const CpuState&);
+    bool source_pending() const {return sourceVerifyRequested||sourceJob.valid()||sourcePreview.has_value();}
+    bool source_current(const Bus& b,const CpuState& c)const{return b.cycles()==sourceExpectedCycles&&c==sourceExpectedCpu;}
+
     std::future<std::vector<RecognizedWord>> textJob;
     std::vector<RecognizedWord> textWords;
     std::optional<RecognizedWord> textDetected;

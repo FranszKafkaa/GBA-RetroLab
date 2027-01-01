@@ -92,6 +92,8 @@ class Bus {
     void write(uint32_t address, uint8_t width, uint32_t value, uint32_t pc, uint64_t instruction);
     // Debugger experiments can change RAM without advancing emulated time.
     void patch_ram(uint32_t address, uint8_t width, uint32_t value);
+    std::span<const uint8_t> text_region(uint32_t base) const;
+    bool patch_rom(uint32_t address,std::span<const uint8_t> bytes);
     void patch_video_halfword(uint32_t address, uint16_t value);
     [[nodiscard]] uint32_t peek(uint32_t address, uint8_t width) const;
 
@@ -230,6 +232,7 @@ struct CpuState {
     uint32_t bios_wait_pc{};
     uint16_t bios_wait_mask{};
     bool bios_wait_irq_disabled{};
+    bool operator==(const CpuState&) const = default;
 };
 struct StepResult {
     uint32_t address, raw;

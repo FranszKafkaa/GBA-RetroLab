@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(RetroLab VERSION 0.6.10 LANGUAGES CXX)
+project(RetroLab VERSION 0.6.11 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -29,6 +29,7 @@ add_library(retrolab_debug
   src/debug.cpp
   src/text_lab.cpp
   src/text_isolation.cpp
+  src/text_origin.cpp
   src/ram_search.cpp
   src/discovery.cpp
   src/discovery_session.cpp
@@ -50,6 +51,9 @@ if(BUILD_TESTING)
   add_executable(text_lab_tests tests/text_lab_tests.cpp)
   target_link_libraries(text_lab_tests PRIVATE retrolab_debug)
   add_test(NAME text_lab COMMAND text_lab_tests)
+  add_executable(text_origin_tests tests/text_origin_tests.cpp)
+  target_link_libraries(text_origin_tests PRIVATE retrolab_debug)
+  add_test(NAME text_origin COMMAND text_origin_tests)
   add_executable(discovery_tests tests/discovery_tests.cpp)
   target_link_libraries(discovery_tests PRIVATE retrolab_debug)
   add_test(NAME discovery COMMAND discovery_tests)
@@ -79,6 +83,7 @@ if(RETROLAB_STUDIO)
       src/studio_audio.cpp
       src/panel.cpp
       src/panel_text.cpp
+      src/panel_origin.cpp
       src/panel_ram.cpp
       src/panel_coverage.cpp
     )

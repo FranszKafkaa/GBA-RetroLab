@@ -10,6 +10,7 @@ namespace retro {
 using namespace panel_paint;
 
 void Panel::reset_text_ocr() {
+    reset_text_origin();
     textJob={};
     textOcrFrame=textJobFrame=textAccurateFrame=UINT64_MAX;
     textApplied=false;
@@ -31,7 +32,7 @@ void Panel::poll_text_ocr(const Bus& bus,bool paused) {
             textOcrFrame=frame;
             if(textJobAccurate) textAccurateFrame=frame;
             if((textPickPending||textDetected) && textLab.selected_frame==frame &&
-                !textEditing && textLab.pending.empty() && !textApplied && !textPreview) {
+                !textEditing && textLab.pending.empty() && !textApplied && !textPreview && !source_pending()) {
                 textPickPending=false;
                 select_text_at(bus,textPickX,textPickY);
             }
@@ -51,6 +52,7 @@ void Panel::poll_text_ocr(const Bus& bus,bool paused) {
 
 void Panel::select_text_at(const Bus& bus,int x,int y) {
     textDetected.reset();
+    sourceCandidates.clear(); sourceConfirmed.reset(); sourceReader=0;
     textPickX=x; textPickY=y;
     textApplied=false;
     auto frame=bus.video().frames();
@@ -58,6 +60,7 @@ void Panel::select_text_at(const Bus& bus,int x,int y) {
         if(auto word=word_at(textWords,x,y)) {
             textDetected=*word;
             textLab.select_recognized_word(bus,word->bounds,x,y);
+            refresh_source_candidates(bus);
             textPickPending=false;
             return;
         }
@@ -78,10 +81,10 @@ void Panel::click_text(int x,int y,Bus& bus,bool extend) {
     }
     if(panel_x>=550 && panel_x<1080 && y>=288 && y<318) {
         if(panel_x<810) text_key(SDLK_G,bus);
-        else text_key(SDLK_C,bus);
+        else text_key(SDLK_B,bus);
         return;
     }
-    if(textEditing || !textLab.pending.empty()) return;
+    if(textEditing || !textLab.pending.empty() || source_pending()) return;
     if(x>=24 && x<504+extra && y>=48 && y<368) {
         int sx=(x-24)/2-extra/4,sy=(y-48)/2;
         if(sx<0 || sx>=Video::width) return;
@@ -90,7 +93,7 @@ void Panel::click_text(int x,int y,Bus& bus,bool extend) {
         if(extend && textLab.focus.valid() && sy>=origin_y && sy<origin_y+8 && sx>=origin_x) {
             textDetected.reset();
             textPickPending=false;
-            textManual=true;
+            textManual=true; textSourceMode=false;
             textLab.resize(bus,unsigned((sx-origin_x)/8+1));
         } else select_text_at(bus,sx,sy);
         textPreview=false; textDirty=true;
@@ -121,6 +124,16 @@ void Panel::text_input(const char* input_text) {
 bool Panel::text_key(SDL_Keycode key, Bus& bus) {
     if (!textOpen)
         return false;
+    if(source_pending()) {
+        if(key==SDLK_ESCAPE) {
+            if(sourceCancel)sourceCancel->store(true);
+            sourceCancel.reset();
+            sourceJob={};sourcePreview.reset();sourceVerifyRequested=sourceApplyRequested=false;
+            sourceConfirmed.reset();sourceReader=0;
+            textLab.status="Source preview cancelled.";textDirty=true;
+        } else if(key==SDLK_RETURN && sourcePreview) sourceApplyRequested=true;
+        return true;
+    }
     if (textEditing) {
         if (key == SDLK_ESCAPE) {
             textEditing = false;
@@ -131,6 +144,13 @@ bool Panel::text_key(SDL_Keycode key, Bus& bus) {
                 textInput.pop_back();
         } else if (key == SDLK_RETURN) {
             bool prepared = false;
+            if(textSourceMode) {
+                textEditing=false;
+                sourceVerifyRequested=true;
+                textPreview=false;
+                textDirty=true;
+                return true;
+            }
             if (textValueEdit) {
                 unsigned value{};
                 auto [end, error] = std::from_chars(textInput.data(), textInput.data() + textInput.size(), value, 16);
@@ -163,14 +183,22 @@ bool Panel::text_key(SDL_Keycode key, Bus& bus) {
     case SDLK_G:
         textDetails=!textDetails;
         return true;
+    case SDLK_B:
+        textSourceMode=!textSourceMode;
+        textManual=false;
+        textApplied=false;
+        if(textDetected && textLab.selected_frame==bus.video().frames()) refresh_source_candidates(bus);
+        if(!textSourceMode) textLab.status="Visual word editor. B returns to original strings.";
+        return true;
     case SDLK_C:
         textManual=!textManual;
+        textSourceMode=!textManual;
         textDetected.reset();
         textPickPending=false;
         textLab.word_bounds.reset();
         textLab.cells.clear();
         textLab.focus={};
-        textLab.status=textManual?"Manual cells: click a pixel, then Shift+click or [ ].":"Word mode: click a recognized word.";
+        textLab.status=textManual?"Manual cells: click a pixel, then Shift+click or [ ].":"Original strings: click a recognized word.";
         return true;
     case SDLK_ESCAPE:
         textDetected.reset();
@@ -186,7 +214,7 @@ bool Panel::text_key(SDL_Keycode key, Bus& bus) {
     case SDLK_RIGHTBRACKET:
         textDetected.reset();
         textPickPending=false;
-        textManual=true;
+        textManual=true; textSourceMode=false;
         if (textLab.resize(bus, key == SDLK_LEFTBRACKET ? std::max(1u, textLab.length - 1) :
                                                        std::min(30u, textLab.length + 1))) {
             textPreview = false;
@@ -196,6 +224,18 @@ bool Panel::text_key(SDL_Keycode key, Bus& bus) {
     case SDLK_RETURN:
     case SDLK_S:
     case SDLK_V:
+        if(textSourceMode) {
+            if(key!=SDLK_RETURN){textLab.status="Original string mode. B switches to visual tools.";return true;}
+            if(!textDetected || textLab.selected_frame!=bus.video().frames()) {
+                textLab.status="Click a recognized word first.";return true;
+            }
+            if(sourceCandidates.empty()) {
+                textLab.status="No exact original string found. No graphics will be changed.";return true;
+            }
+            textInput.clear(); textEditing=true; textValueEdit=textSharedEdit=false;
+            textLab.status="Type the same number of characters; Enter verifies via replay.";
+            return true;
+        }
         if (!textLab.focus.valid()) {
             textLab.status = "First select a visible pixel.";
             return true;
@@ -217,6 +257,8 @@ bool Panel::text_key(SDL_Keycode key, Bus& bus) {
              "Type replacement (ASCII; 1 character per 8x8 cell).");
         return true;
     case SDLK_U:
+        if(textSourceMode && sourceUndoAvailable){sourceUndoRequested=true;return true;}
+        if(textSourceMode){textLab.status="No applied source edit to undo.";return true;}
         textPreview = textLab.revert(bus);
         if(textPreview) {textApplied=false; textInput.clear();}
         textDirty = true;
@@ -230,7 +272,7 @@ void Panel::draw_text_selection(SDL_Renderer* r) const {
         const auto b=textDetected->bounds;
         SDL_FRect rect{float(24+extra/2+b.left*2),float(48+b.top*2),
                        float((b.right-b.left)*2),float((b.bottom-b.top)*2)};
-        color(r,textLab.pending.empty()?teal:amber);
+        color(r,textLab.pending.empty()&&!sourcePreview?teal:amber);
         SDL_RenderRect(r,&rect);
         return;
     }
@@ -255,8 +297,8 @@ void Panel::draw_text(SDL_Renderer* r, const Bus& bus, const Coverage& cov) {
         label(r,x,y,c,printable);
     };
     box(r,534,48,562,646,surface);
-    message(550,66,teal,"TEXT LAB / WORD EDITOR");
-    message(550,88,muted,"Click a word in the game. C switches to manual cells.");
+    message(550,66,teal,textSourceMode?"TEXT LAB / ORIGINAL STRING":"TEXT LAB / VISUAL WORD EDITOR");
+    message(550,88,muted,textSourceMode?"Click text. Source bytes are verified by replay.":"Click a word in the game. C switches to manual cells.");
     const bool current=textLab.selected_frame==bus.video().frames();
     const bool detected=textDetected.has_value() && current;
     box(r,550,112,530,108,active);
@@ -266,21 +308,45 @@ void Panel::draw_text(SDL_Renderer* r, const Bus& bus, const Coverage& cov) {
         textJob.valid()?"RECOGNIZING...":textLab.focus.valid()?"NO WORD RECOGNIZED":"CLICK A WORD";
     message(560,145,detected?teal:ink,original);
     message(560,173,muted,"REPLACE WITH");
-    message(560,194,ink,textEditing?textInput+"_":(!textLab.pending.empty()||textApplied)?textInput:
+    message(560,194,ink,textEditing?textInput+"_":(!textLab.pending.empty()||textApplied||source_pending())?textInput:
         "Select text, then Enter or click Edit.");
     auto button=[&](int x,int width,const char* text,int c) {
         box(r,x,232,width,36,c);
         message(x+10,246,ink,text);
     };
-    button(550,170,textEditing?"PREVIEW / ENTER":!textLab.pending.empty()?"APPLY / ENTER":"EDIT / ENTER",active);
+    button(550,170,sourceJob.valid()?"VERIFYING...":textEditing?(textSourceMode?"VERIFY / ENTER":"PREVIEW / ENTER"):(!textLab.pending.empty()||sourcePreview)?"APPLY / ENTER":"EDIT / ENTER",active);
     button(725,170,"UNDO / U",empty);
     button(900,180,"CANCEL / ESC",empty);
     box(r,550,288,260,30,active);
     message(560,300,teal,textDetails?"G  HIDE MEMORY DETAILS":"G  SHOW MEMORY DETAILS");
     box(r,815,288,265,30,empty);
-    message(825,300,ink,textManual?"C  WORD MODE":"C  MANUAL CELLS");
+    message(825,300,ink,textSourceMode?"B  VISUAL EDITOR":"B  ORIGINAL STRINGS");
     const auto& s=textLab.focus;
-    if(textDetails && s.valid()) {
+    if(textSourceMode) {
+        if(sourceConfirmed) {
+            const auto& c=*sourceConfirmed;
+            message(550,344,teal,"SOURCE CONFIRMED BY REPLAY + OCR");
+            message(550,370,ink,addr(c.address)+(c.address>=rom_base?"  ROM (SESSION COPY)":"  RAM"));
+            message(550,395,muted,"RENDERER READ PC "+addr(sourceReader));
+            message(550,420,ink,c.context);
+            if(sourcePreview) message(550,450,amber,"Preview is a cloned game state. Enter applies.");
+        } else if(detected) {
+            message(550,342,sourceCandidates.empty()?amber:teal,
+                sourceCandidates.empty()?"ORIGINAL STRING NOT LOCATED":num(sourceCandidates.size())+" EXACT BYTE CANDIDATE(S) / NOT VERIFIED");
+            for(unsigned i=0;i<std::min<size_t>(sourceCandidates.size(),textDetails?5:2);++i) {
+                const auto& c=sourceCandidates[i];
+                int y=367+int(i)*35;
+                message(550,y,ink,addr(c.address)+(c.address>=rom_base?" ROM ":" RAM ")+(c.encoding==TextEncoding::ascii?"ASCII":"UTF-16LE"));
+                message(550,y+16,muted,c.context);
+            }
+        } else {
+            message(550,342,ink,"1. Click a recognized word.");
+            message(550,365,ink,"2. Type a same-length replacement.");
+            message(550,388,ink,"3. Verify by replay; only then Apply.");
+        }
+        message(550,552,muted,"B: visual word tools   C: manual graphics cells");
+        message(550,573,muted,"N: next frame   Space: run");
+    } else if(textDetails && s.valid()) {
         using K=Video::PixelKind;
         std::string kind=s.kind==K::object?"OBJ "+num((s.reference-oam_base-4)/8):
             s.kind==K::bitmap?"BITMAP BG"+num(s.layer):
@@ -330,7 +396,7 @@ void Panel::draw_text(SDL_Renderer* r, const Bus& bus, const Coverage& cov) {
         if(n<status.size()) {auto split=status.rfind(' ',n);if(split!=std::string::npos&&split>0)n=split+1;}
         message(550,(textDetails?612:590)+line*16,amber,status.substr(0,n));status.erase(0,n);
     }
-    message(550,660,muted,"Live visual edits are temporary; games may redraw.");
-    message(550,680,muted,"Original ROM text/encoding: unknown until traced.");
+    message(550,660,muted,textSourceMode?"Original bytes only; no ROM file is changed.":"Live visual edits are temporary; games may redraw.");
+    message(550,680,muted,textSourceMode?"No evidence? Apply stays unavailable.":"Original ROM text/encoding: unknown until traced.");
 }
 } // namespace retro

@@ -69,6 +69,20 @@ std::span<uint8_t> Bus::writable(uint32_t address, uint8_t width) {
         return std::span(iwram_).subspan(address & 0x7fff, width);
     throw std::runtime_error("Unmapped or read-only write: " + hex(address));
 }
+std::span<const uint8_t> Bus::text_region(uint32_t base) const {
+    if(base==rom_base)return *rom_;
+    if(base==ewram_base)return ewram_;
+    if(base==iwram_base)return iwram_;
+    return {};
+}
+bool Bus::patch_rom(uint32_t address,std::span<const uint8_t> bytes) {
+    if(address<rom_base+0xc0 || uint64_t(address-rom_base)+bytes.size()>rom_->size() || bytes.empty())
+        return false;
+    auto updated=std::make_shared<std::vector<uint8_t>>(*rom_);
+    std::copy(bytes.begin(),bytes.end(),updated->begin()+(address-rom_base));
+    rom_=std::move(updated);
+    return true;
+}
 void Bus::patch_ram(uint32_t address, uint8_t width, uint32_t value) {
     if ((address >> 24) != 2 && (address >> 24) != 3)
         throw std::runtime_error("Expected work RAM");

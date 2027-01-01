@@ -44,6 +44,13 @@ struct Machine {
     Cpu cpu;
     Coverage coverage;
     AutoDiscovery detector;
+    TextHistory history;
+    struct OriginUndo {
+        std::unique_ptr<Bus> bus;
+        CpuState cpu, applied;
+        uint64_t cycles{};
+    };
+    std::optional<OriginUndo> originUndo;
     bool stopped{};
     explicit Machine(const std::string& path, const char* vectors)
         : bus(load(path)), cpu(bus), coverage(bus.rom_size()) {
@@ -66,13 +73,16 @@ struct Machine {
 using Aspect = Video::Aspect;
 constexpr const char* ratios[]{"3:2", "16:10", "16:9"};
 using Pixels = std::array<uint32_t, Video::full * Video::height>;
-void copy_rgb_frame(const Machine& m, Pixels& pixels, Aspect aspect) {
+void copy_rgb_frame(const Bus& bus, Pixels& pixels, Aspect aspect) {
     int width = Video::columns(aspect);
     std::array<uint16_t, Video::full> row;
     for (int y = 0; y < Video::height; ++y) {
-        m.bus.video().copy_row(y, aspect, row);
+        bus.video().copy_row(y, aspect, row);
         std::transform(row.begin(), row.begin() + width, pixels.begin() + width * y, rgb888);
     }
+}
+void copy_rgb_frame(const Machine& m,Pixels& pixels,Aspect aspect) {
+    copy_rgb_frame(m.bus,pixels,aspect);
 }
 void save(Pixels& pixels, const char* path, Aspect aspect) {
     int width = Video::columns(aspect);
@@ -186,7 +196,7 @@ void studio(std::string path, const char* vectors, bool smoke, bool inspect, boo
             }
             if (e.type != SDL_EVENT_KEY_DOWN || e.key.repeat)
                 continue;
-            if (panel.textEditing || (panel.textOpen && !panel.textLab.pending.empty())) {
+            if (panel.textEditing || (panel.textOpen && (!panel.textLab.pending.empty() || panel.source_pending()))) {
                 bool editing = panel.textEditing;
                 panel.text_key(e.key.key, machine->bus);
                 if (editing && !panel.textEditing)
@@ -204,7 +214,7 @@ void studio(std::string path, const char* vectors, bool smoke, bool inspect, boo
                     panel.textLab.focus = {};
                     panel.textLab.cells.clear();
                     panel.textLab.length = 1;
-                    panel.textLab.status = "Click a word to select it; C selects pixels manually.";
+                    panel.textLab.status = "Click a word to find the original string; B selects visual tools.";
                     if (!machine->bus.video().has_source_frame())
                         step = true; // capture one complete frame, then pause
                     paused = true;
@@ -314,16 +324,85 @@ void studio(std::string path, const char* vectors, bool smoke, bool inspect, boo
                 status.clear();
                 pixels.fill(0);
             }
+            // Source preview works on detached machines. Only explicit
+            // Apply replaces the paused machine with the verified replay.
+            if (panel.textOpen) {
+                auto reset_debugger=[&] {
+                    machine->history.clear();
+                    machine->stopped=false;
+                    machine->coverage=Coverage(machine->bus.rom_size());
+                    machine->bus.set_trace(panel.tracking?&machine->coverage:nullptr);
+                    machine->detector.result={};
+                    panel.report={};
+                    panel.search={};
+                    panel.tracked={};
+                    panel.textLab.pending.clear(); panel.textLab.undo.clear();
+                    panel.textLab.focus={}; panel.textLab.cells.clear(); panel.textLab.word_bounds.reset();
+                    audio.reset(machine->bus);
+                    panel.textPreview=false;
+                    panel.textDirty=true;
+                };
+                if(panel.sourceVerifyRequested)
+                    panel.start_source_preview(machine->history,machine->bus,machine->cpu.state);
+                panel.poll_source_preview(machine->bus,machine->cpu.state);
+                if(panel.sourceApplyRequested) {
+                    panel.sourceApplyRequested=false;
+                    if(panel.sourcePreview && panel.source_current(machine->bus,machine->cpu.state)) {
+                        auto saved=std::make_unique<Bus>(machine->bus);
+                        saved->set_trace(nullptr);
+                        auto old_cpu=machine->cpu.state;
+                        machine->bus=std::move(*panel.sourcePreview->preview);
+                        machine->cpu.state=panel.sourcePreview->cpu;
+                        machine->originUndo=Machine::OriginUndo{std::move(saved),old_cpu,
+                            machine->cpu.state,machine->bus.cycles()};
+                        reset_debugger();
+                        panel.sourcePreview.reset();
+                        panel.textApplied=true;
+                        panel.textLab.status="Verified original string applied. U restores the paused state.";
+                    } else {
+                        panel.sourcePreview.reset();
+                        panel.textLab.status="Source preview stale; not applied.";
+                        panel.textDirty=true;
+                    }
+                }
+                if(panel.sourceUndoRequested) {
+                    panel.sourceUndoRequested=false;
+                    if(machine->originUndo && machine->bus.cycles()==machine->originUndo->cycles &&
+                       machine->cpu.state==machine->originUndo->applied) {
+                        machine->bus=std::move(*machine->originUndo->bus);
+                        machine->cpu.state=machine->originUndo->cpu;
+                        machine->originUndo.reset();
+                        reset_debugger();
+                        panel.textApplied=false;
+                        panel.textInput.clear();
+                        panel.sourceConfirmed.reset();
+                        panel.sourceReader=0;
+                        panel.textLab.status="Undo restored original game state.";
+                    } else panel.textLab.status="Game advanced; source undo is unavailable.";
+                }
+                panel.sourceUndoAvailable=machine->originUndo.has_value();
+            }
             // Pay the per-pixel provenance cost only while Text Lab is open.
             machine->bus.set_pixel_capture(smoke || panel.textOpen);
             audio.update(machine->bus, !paused && !muted && speed == 2 && !step && !instruction);
             if (!paused || step || instruction) {
-                machine->bus.set_keys(read_gba_buttons());
+                auto keys=uint16_t(read_gba_buttons());
+                machine->originUndo.reset();
+                panel.sourceUndoAvailable=false;
+                if(panel.textOpen){
+                    panel.sourceCandidates.clear();panel.sourceConfirmed.reset();panel.sourceReader=0;
+                    panel.textDetected.reset();panel.textPickPending=false;panel.textApplied=false;
+                    panel.textLab.focus={};panel.textLab.cells.clear();panel.textLab.word_bounds.reset();
+                }
+                if(instruction) machine->history.clear();
+                else if(!smoke && !inspect) machine->history.remember(machine->bus,machine->cpu.state,keys);
+                machine->bus.set_keys(keys);
                 if (instruction) {
                     machine->stopped = false;
                     machine->cpu.step();
                     panel.manual = false;
                 } else if (!machine->step_frame(panel.breakpoint)) {
+                    machine->history.clear();
                     paused = true;
                     panel.manual = false;
                     if (!panel.visible)
@@ -334,7 +413,13 @@ void studio(std::string path, const char* vectors, bool smoke, bool inspect, boo
                 copy_rgb_frame(*machine, pixels, aspect);
             } else if (panel.textDirty) {
                 copy_rgb_frame(*machine, pixels, aspect);
-                if (panel.textOpen && panel.textPreview) {
+                if(panel.textOpen && panel.sourcePreview) {
+                    copy_rgb_frame(*panel.sourcePreview->preview,pixels,aspect);
+                } else if (panel.textOpen && panel.textPreview) {
+                    if(panel.textLab.pending.empty()) {
+                        machine->history.clear();machine->originUndo.reset();
+                        panel.sourceUndoAvailable=false;
+                    }
                     // Clone only for preview; the actual Bus is patched only by explicit confirmation.
                     auto scratch = std::make_unique<Bus>(machine->bus);
                     scratch->set_trace(nullptr);
@@ -350,6 +435,7 @@ void studio(std::string path, const char* vectors, bool smoke, bool inspect, boo
                 panel.textDirty = false;
             }
         } catch (const std::exception& err) {
+            machine->history.clear();
             if (smoke)
                 throw;
             paused = true;
@@ -481,8 +567,9 @@ void studio(std::string path, const char* vectors, bool smoke, bool inspect, boo
                 continue;
             }
             if (iteration == 8) {
-                if (!paused || !panel.visible || !panel.textOpen)
-                    throw std::runtime_error("T did not open the Text Lab");
+                if (!paused || !panel.visible || !panel.textOpen || !panel.textSourceMode)
+                    throw std::runtime_error("T did not open original string mode");
+                panel.textSourceMode=false; // exercise the separate visual editor
                 SDL_Event click{};
                 click.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
                 click.button.button = SDL_BUTTON_LEFT;
@@ -556,6 +643,38 @@ void studio(std::string path, const char* vectors, bool smoke, bool inspect, boo
             if (iteration == 14) {
                 if (panel.textOpen)
                     throw std::runtime_error("T did not close Text Lab");
+                key_event(SDLK_T);
+                continue;
+            }
+            if (iteration == 15) {
+                if(!panel.textOpen||!panel.textSourceMode) throw std::runtime_error("Source mode not default");
+                // Core and OCR verification have independent tests. Inject a
+                // verified fixture state to exercise the real apply/undo path.
+                TextReplayResult proof;
+                proof.preview=std::make_unique<Bus>(machine->bus);
+                proof.cpu=machine->cpu.state;
+                textAddress=ewram_base+0x100;
+                oldTextValue=machine->bus.peek(textAddress,1);
+                newTextValue=oldTextValue^255;
+                proof.preview->patch_ram(textAddress,1,newTextValue);
+                panel.sourceExpectedCycles=machine->bus.cycles();
+                panel.sourceExpectedCpu=machine->cpu.state;
+                panel.sourcePreview=std::move(proof);
+                panel.click_text(552,246,machine->bus,false);
+                continue;
+            }
+            if(iteration==16) {
+                if(!panel.textApplied||machine->bus.peek(textAddress,1)!=newTextValue)
+                    throw std::runtime_error("Verified source apply failed");
+                key_event(SDLK_U);continue;
+            }
+            if(iteration==17) {
+                if(panel.textApplied||machine->bus.peek(textAddress,1)!=oldTextValue)
+                    throw std::runtime_error("Verified source undo failed");
+                key_event(SDLK_T);continue;
+            }
+            if(iteration==18) {
+                if(panel.textOpen)throw std::runtime_error("Source panel close failed");
                 break;
             }
             SDL_Event key{};

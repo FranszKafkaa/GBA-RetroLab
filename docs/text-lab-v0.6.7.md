@@ -89,3 +89,41 @@ que resulte inteiramente uniforme é recusado. No frame 119 do Fire Emblem,
 a substituição de 2003 por TESTS mostrou 70 pixels brancos sobre o fundo
 preto; a regressão START→STOP continuou alterando 243 pixels dentro e zero
 fora, com undo exato. Testes sintéticos cobrem ambas as cores e a recusa.
+
+
+## Text Origin 0.6.11
+
+O modo padrão da tecla **T** agora é **Original String**. Selecione a
+palavra na tela e aguarde OCR; a lista mostra ocorrências exatas ASCII ou
+UTF-16LE de RAM/ROM como candidatos, com contexto e endereço. Até quatro
+ocorrências por codificação/região são exibidas e até oito são testadas
+em uma verificação, priorizando RAM.
+
+Digite uma palavra de mesmo comprimento e confirme **Verify** (Enter).
+A execução normal registra até 180 frames, com checkpoints a cada 30
+frames e entradas de controle. O replay intacto precisa coincidir com
+o quadro, ciclos, CPU e RAM pausados. Outra cópia altera os bytes
+originais antes de serem lidos; a alteração precisa produzir diferença
+localizada e OCR da substituição perto da seleção. **Apply** substitui
+o estado pausado pelo resultado confirmado; **Undo** restaura o estado
+antes da troca, enquanto não avançar. Não há edição de arquivos de ROM
+ou save. O modo ROM usa uma cópia em memória.
+
+- **G**: detalhes de memória; **B**: alterna editor visual/original;
+  **C**: seleção manual de células. Não há edição gráfica escondida no
+  modo de string original.
+- Se a tela foi desenhada há mais tempo que a janela do replay, volte
+  à tela pelo jogo e selecione logo após aparecer. Passos de instrução,
+  breakpoints e alterações de memória invalidam o histórico.
+- Uma string comprimida, codificação própria, imagem pronta ou palavra
+  ausente na RAM/ROM pode não ser encontrada. Uma ocorrência não lida
+  ou sem confirmação visual não permite aplicar. OCR é local no macOS;
+  outros sistemas não confirmam automaticamente strings nesta versão.
+
+Validação com Fire Emblem: START foi encontrado em RAM no endereço
+0x0202A5D8; a rotina 0x080323DA leu a substituição antes de desenhar.
+O replay no frame 2850 mostrou STOPS com a fonte original do jogo;
+a RAM antes do Apply permaneceu intacta. Um teste de painel independente
+também verificou o caminho usando captura de áudio ativa, sem emitir
+ou distribuir áudio. Testes sintéticos cobrem RAM, ROM UTF-16LE, clone
+isolado, ocorrência não lida, tamanho, histórico limitado e estado divergente.

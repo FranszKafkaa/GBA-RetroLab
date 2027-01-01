@@ -297,7 +297,7 @@ void Panel::draw(SDL_Renderer* r, SDL_Texture* texture, const Cpu& cpu, const Bu
     }
     SDL_SetRenderViewport(r, nullptr);
     if (textOpen) {
-        text(24, 718, ink, "T TEXT LAB   CLICK WORD   C CELLS   G DETAILS   ENTER EDIT/PREVIEW/APPLY   U UNDO");
+        text(24, 718, ink, "T TEXT LAB   CLICK WORD   B VISUAL   C CELLS   G DETAILS   ENTER VERIFY/APPLY   U UNDO");
         text(24, 742, muted, "N NEXT FRAME   SPACE RUN   SHIFT+T ARM/THUMB   I DEBUGGER   D PLAYER RAM   K PNG");
     } else {
         text(24, 718, ink,
