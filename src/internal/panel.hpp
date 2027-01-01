@@ -1,6 +1,8 @@
 #pragma once
 #include "retrolab/discovery.hpp"
 #include "retrolab/text_lab.hpp"
+#include "text_ocr.hpp"
+#include <future>
 #include <SDL3/SDL.h>
 #include <optional>
 
@@ -18,6 +20,17 @@ struct Panel {
     bool textOpen{}, textEditing{}, textValueEdit{}, textSharedEdit{}, textPreview{}, textDirty{};
     TextLab textLab;
     std::string textInput;
+    bool textDetails{}, textManual{}, textPickPending{};
+    int textPickX{}, textPickY{};
+    uint64_t textOcrFrame=UINT64_MAX, textJobFrame=UINT64_MAX, textAccurateFrame=UINT64_MAX;
+    bool textJobAccurate{}, textApplied{};
+    std::future<std::vector<RecognizedWord>> textJob;
+    std::vector<RecognizedWord> textWords;
+    std::optional<RecognizedWord> textDetected;
+    void reset_text_ocr();
+    void poll_text_ocr(const Bus&, bool paused);
+    void select_text_at(const Bus&, int x, int y);
+    void click_text(int x,int y,Bus&,bool extend);
     bool text_key(SDL_Keycode, Bus&);
     void text_input(const char*);
     void draw_text(SDL_Renderer*, const Bus&, const Coverage&);
@@ -47,7 +60,7 @@ struct Panel {
     std::string input;
     bool editing{};
     bool key(SDL_Keycode key, const Cpu&, Bus&, Coverage&);
-    void click(int x, int y, const Cpu&, const Coverage&, const Bus&, bool extend = false);
+    void click(int x, int y, const Cpu&, const Coverage&, Bus&, bool extend = false);
     void draw(SDL_Renderer*, SDL_Texture*, const Cpu&, const Bus&, const Coverage&, bool paused);
     // A ROM change clears transient selections, not panel preferences.
     void reset_for_rom(bool keep_breakpoint);

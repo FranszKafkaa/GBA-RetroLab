@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <cstdlib>
 #include <map>
 #include <set>
 #include <tuple>
@@ -86,6 +87,7 @@ bool physical_address(uint32_t a) {
 bool TextLab::select(const Bus& bus, int px, int py) {
     pending.clear();
     cells.clear();
+    word_bounds.reset();
     length = 1;
     x = px; y = py;
     selected_frame = bus.video().frames();
@@ -98,7 +100,189 @@ bool TextLab::select(const Bus& bus, int px, int py) {
     status = "Select more cells with [ ]. Enter edits graphics; V edits value.";
     return true;
 }
+bool TextLab::select_word(const Bus& bus, TextBounds bounds, int px, int py) {
+    if (!select(bus, px, py) || !bounds.valid() || !bounds.contains(px,py))
+        return false;
+    const auto anchor=focus;
+    auto matches=[&](const Source& hit) {
+        return hit.valid() && hit.kind==anchor.kind && hit.layer==anchor.layer &&
+            hit.bpp==anchor.bpp && (hit.kind==Kind::bitmap ||
+                (hit.rectifiable() && (hit.bpp!=4 || (hit.entry>>12)==(anchor.entry>>12))));
+    };
+    if (!matches(anchor)) {
+        status="Recognized word uses transformed graphics; use pixel inspection.";
+        return false;
+    }
+    // A proportional word can span several neighboring OAM descriptors.
+    // Resolve their transparent pixels from every observed matching object,
+    // not only the one on which the pointer landed.
+    std::vector<Source> objects;
+    if(anchor.kind==Kind::object)
+        for(int y=bounds.top;y<bounds.bottom;++y) for(int x=bounds.left;x<bounds.right;++x) {
+            auto hit=bus.video().source_at(x,y);
+            if(matches(hit) && std::none_of(objects.begin(),objects.end(),[&](auto s){return s.reference==hit.reference;}))
+                objects.push_back(hit);
+        }
+    std::vector<Source> region;
+    for (int sy=bounds.top;sy<bounds.bottom;++sy)
+        for (int sx=bounds.left;sx<bounds.right;++sx) {
+            auto hit=bus.video().source_at(sx,sy);
+            if (!matches(hit)) {
+                hit=bus.video().candidate_at(anchor,sx,sy);
+                if(anchor.kind==Kind::object && !matches(hit)) {
+                    for(auto object:objects) {
+                        auto candidate=bus.video().candidate_at(object,sx,sy);
+                        if(matches(candidate)) {hit=candidate;break;}
+                    }
+                }
+            }
+            if (!matches(hit) || (hit.kind!=Kind::bitmap &&
+                 (sx<hit.screen_x || sx>=hit.screen_x+8 || sy<hit.screen_y || sy>=hit.screen_y+8))) {
+                status="Word crosses incompatible layers or tile palettes; use manual cells.";
+                return false;
+            }
+            if (hit.kind==Kind::bitmap) continue;
+            auto same=[&](const Source& cell) {
+                return cell.screen_x==hit.screen_x && cell.screen_y==hit.screen_y;
+            };
+            auto existing=std::find_if(region.begin(),region.end(),same);
+            if (existing==region.end()) region.push_back(hit);
+            else if (existing->reference!=hit.reference || existing->graphic!=hit.graphic) {
+                status="Word crosses overlapping tile references; use manual cells.";
+                return false;
+            }
+        }
+    cells=anchor.kind==Kind::bitmap ? std::vector<Source>{anchor} : std::move(region);
+    word_bounds=bounds;
+    status="Whole word selected. Enter edits; preview before applying.";
+    return true;
+}
+
+bool TextLab::select_recognized_word(const Bus& bus,TextBounds bounds,int px,int py) {
+    if(!bounds.valid() || !bounds.contains(px,py)) return false;
+    // OCR boxes include gaps. Prefer contrasting repeated ink pixels inside
+    // the box rather than a pointer that happened to land on the backdrop.
+    const auto& frame=bus.video().frame();
+    auto luminance=[](unsigned c){return 3*int(c&31)+6*int((c>>5)&31)+int((c>>10)&31);};
+    std::vector<int> levels;
+    std::map<unsigned,unsigned> counts;
+    for(int y=bounds.top;y<bounds.bottom;++y) for(int x=bounds.left;x<bounds.right;++x) {
+        auto c=frame[y*Video::width+x]; levels.push_back(luminance(c)); ++counts[c];
+    }
+    auto mid=levels.begin()+levels.size()/2;
+    std::nth_element(levels.begin(),mid,levels.end());
+    int best=bus.video().source_at(px,py).valid()?0:-1, ax=px, ay=py;
+    for(int y=bounds.top;y<bounds.bottom;++y) for(int x=bounds.left;x<bounds.right;++x) {
+        auto c=frame[y*Video::width+x];
+        auto src=bus.video().source_at(x,y);
+        if(!src.valid()) continue;
+        int score=std::abs(luminance(c)-*mid)*int(std::min(8u,counts[c]));
+        if(score>best) {best=score;ax=x;ay=y;}
+    }
+    return select_word(bus,bounds,ax,ay);
+}
+
+bool TextLab::prepare_word(const Bus& bus, std::string_view text) {
+    pending.clear();
+    shared_uses=0;
+    if (!word_bounds || selected_frame!=bus.video().frames()) {
+        status="Select a current word first."; return false;
+    }
+    auto bounds=*word_bounds;
+    const int width=bounds.right-bounds.left, height=bounds.bottom-bounds.top;
+    int font_width=text.empty()?0:int(text.size())*6-1;
+    if (text.size()>30 || font_width>width || (!text.empty() && height<7)) {
+        status="Replacement does not fit the selected word rectangle."; return false;
+    }
+    std::vector<Glyph> letters;
+    for (auto ch:text) {
+        auto shape=glyph(ch);
+        if (!shape) { status="Unsupported replacement character; use ASCII."; return false; }
+        letters.push_back(*shape);
+    }
+    // Fit the same original font inside the recognized word, not whole tiles.
+    const int scale_x=font_width ? std::max(1,width/font_width) : 1;
+    const int scale_y=std::max(1,height/7);
+    auto ink_at=[&](int x,int y) {
+        int u=(x-bounds.left)/scale_x, v=(y-bounds.top)/scale_y;
+        size_t n=size_t(u/6);
+        return n<letters.size() && v<7 && u%6<5 && (letters[n][v] & (1<<(4-u%6)));
+    };
+    std::map<uint32_t,Patch> patch;
+    std::map<std::pair<uint32_t,unsigned>,unsigned> assigned;
+    auto set_pixel=[&](uint32_t address,unsigned shift,unsigned mask,unsigned value) {
+        auto key=std::pair(address,shift);
+        auto [prev,unique]=assigned.emplace(key,value);
+        if (!unique && prev->second!=value) return false;
+        uint32_t aligned=address&~1u;
+        if (!physical_address(aligned)) return false;
+        auto before=uint16_t(bus.peek(aligned,2));
+        auto [it,inserted]=patch.try_emplace(aligned,Patch{aligned,before,before});
+        shift+=(address&1)*8;
+        it->second.after=uint16_t((it->second.after&~(mask<<shift))|(value<<shift));
+        return true;
+    };
+    const bool bitmap=focus.kind==Kind::bitmap;
+    if (bitmap) {
+        unsigned fg=bus.peek(focus.pixel,focus.bpp==16?2:1);
+        std::map<unsigned,unsigned> colors;
+        for (int y=bounds.top;y<bounds.bottom;++y) for(int x=bounds.left;x<bounds.right;++x) {
+            auto h=bus.video().source_at(x,y);
+            if(h.kind!=Kind::bitmap || h.layer!=focus.layer || h.bpp!=focus.bpp) {
+                status="Bitmap word overlaps another layer."; return false;
+            }
+            ++colors[bus.peek(h.pixel,h.bpp==16?2:1)];
+        }
+        unsigned bg=0, count=0;
+        for(auto [color,n]:colors) if(color!=fg && n>count) { bg=color; count=n; }
+        for (int y=bounds.top;y<bounds.bottom;++y) for(int x=bounds.left;x<bounds.right;++x) {
+            auto h=bus.video().source_at(x,y);
+            if(!set_pixel(h.pixel,0,h.bpp==16?65535:255,ink_at(x,y)?fg:bg)) {
+                status="Bitmap transformation aliases different pixels."; return false;
+            }
+        }
+    } else {
+        unsigned fg=focus.palette%(focus.bpp==4?16:256);
+        if(!fg) fg=1;
+        for(const auto& cell:cells) {
+            if(!fresh(bus,cell) || !cell.rectifiable()) {status="Word tile changed. Select again.";return false;}
+            unsigned bytes=cell.bpp==4?32:64;
+            std::array<unsigned,256> frequency{};
+            for(unsigned i=0;i<bytes;++i) {
+                unsigned v=bus.peek(cell.graphic+i,1);
+                if(cell.bpp==4) {++frequency[v&15];++frequency[v>>4];}
+                else ++frequency[v];
+            }
+            unsigned bg=0, count=0;
+            for(unsigned i=0;i<frequency.size();++i) if(i!=fg && frequency[i]>count) {bg=i;count=frequency[i];}
+            for(int dy=0;dy<8;++dy) for(int dx=0;dx<8;++dx) {
+                int x=cell.screen_x+dx,y=cell.screen_y+dy;
+                if(!bounds.contains(x,y)) continue;
+                unsigned u=cell.flags&1?7-dx:dx,v=cell.flags&2?7-dy:dy,index=v*8+u;
+                unsigned addr=cell.graphic+index/(cell.bpp==4?2:1);
+                unsigned shift=cell.bpp==4?4*(index&1):0;
+                if(!set_pixel(addr,shift,cell.bpp==4?15:255,ink_at(x,y)?fg:bg)) {
+                    status="Word pixels alias shared graphics; use isolated edit.";return false;
+                }
+            }
+        }
+    }
+    for(int y=0;y<Video::height;++y) for(int x=0;x<Video::width;++x) {
+        if(bounds.contains(x,y)) continue;
+        auto hit=bus.video().source_at(x,y);
+        if(!hit.valid()) continue;
+        if(bitmap && assigned.contains({hit.pixel,0})) {
+            status="Bitmap word aliases pixels outside selection."; return false;
+        }
+        if(!bitmap && patch.contains(hit.pixel&~1u)) ++shared_uses;
+    }
+    for(auto [_,p]:patch) if(p.before!=p.after) pending.push_back(p);
+    status=pending.empty()?"No change.":"Word preview ready; Enter applies.";
+    return !pending.empty();
+}
+
 bool TextLab::resize(const Bus& bus, unsigned count) {
+    if (word_bounds && !select(bus,x,y)) return false;
     if (!focus.valid() || !count || count > 30)
         return false;
     if (selected_frame != bus.video().frames()) {
@@ -163,6 +347,7 @@ bool TextLab::resize(const Bus& bus, unsigned count) {
     return true;
 }
 bool TextLab::prepare_text(const Bus& bus, std::string_view text) {
+    if (word_bounds) return prepare_word(bus,text);
     pending.clear();
     shared_uses = 0;
     if (selected_frame != bus.video().frames()) {

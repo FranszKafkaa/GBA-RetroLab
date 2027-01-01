@@ -114,5 +114,58 @@ int main() {
     CHECK(sprite.revert(obj) && obj.peek(oam_base+4,2)==0);
     obj.advance(280896);
     CHECK(!sprite.prepare_text(obj,"NO")); // must select the current frame
+    // A word spans partial tiles in both rows; never touch pixels outside it.
+    Bus words({0,0,0,0}); setup(words);
+    words.write(vram_base + 2048 + 64, 2, 1, 0, 0);
+    words.write(vram_base + 2050 + 64, 2, 2, 0, 0);
+    words.advance(280896);
+    TextLab word;
+    CHECK(word.select_word(words, {2,2,14,14}, 3,4));
+    CHECK(word.cells.size() == 4 && word.word_bounds.has_value());
+    auto before = words.video().preview_frame();
+    CHECK(!word.prepare_isolated_text(words, "TOOLONG"));
+    CHECK(word.pending.empty());
+    CHECK(word.prepare_isolated_text(words, "HI") && word.apply(words));
+    auto after = words.video().preview_frame();
+    CHECK(after != before);
+    for (int y=0;y<160;++y) for (int x=0;x<240;++x)
+        if (x<2 || x>=14 || y<2 || y>=14)
+            CHECK(before[y*240+x] == after[y*240+x]);
+    CHECK(word.revert(words) && words.video().preview_frame() == before);
+    CHECK(word.select(words,3,4) && !word.word_bounds);
+    CHECK(!word.select_word(words, {-1,2,14,14},3,4));
+    // Transparent pixels in a nonzero palette bank do not have a bank in
+    // their rendered color index; the map entry still identifies it.
+    Bus banked({0,0,0,0}); setup(banked);
+    banked.write(vram_base+2048,2,0xa001,0,0);
+    banked.write(vram_base+2050,2,0xa002,0,0);
+    banked.write(vram_base+32,2,0x1100,0,0);
+    banked.write(palette_base+2*161,2,0x7fff,0,0);
+    banked.advance(280896);
+    TextLab banked_word;
+    CHECK(banked_word.select_word(banked,{0,0,16,8},3,0));
+    CHECK(banked_word.prepare_isolated_text(banked,"HI"));
+    // Whole word crosses two neighboring sprites and transparent gaps.
+    Bus sprites({0,0,0,0}); sprites.set_pixel_capture(true);
+    for(unsigned i=0;i<128;++i) sprites.write(oam_base+8*i,2,512,0,0);
+    for(unsigned i=0;i<2;++i) {
+        sprites.write(oam_base+8*i,2,0,0,0); // 16x16 square
+        sprites.write(oam_base+8*i+2,2,0x4000+16*i,0,0);
+        sprites.write(oam_base+8*i+4,2,4*i,0,0);
+    }
+    sprites.write(palette_base+2*257,2,0x7fff,0,0);
+    for(unsigned i=0;i<256;i+=2) sprites.write(vram_base+0x10000+i,2,0x1100,0,0);
+    sprites.write(io_base,2,0x1040,0,0);
+    sprites.advance(280896-sprites.cycles()%280896); sprites.advance(197120);
+    TextLab sprite_word;
+    CHECK(sprite_word.select_recognized_word(sprites,{2,2,30,14},4,5));
+    CHECK(sprite_word.cells.size()==8 && sprite_word.focus.kind==Video::PixelKind::object);
+    auto sprite_before=sprites.video().preview_frame();
+    CHECK(sprite_word.prepare_isolated_text(sprites,"STOP") && sprite_word.apply(sprites));
+    auto sprite_after=sprites.video().preview_frame();
+    CHECK(sprite_after!=sprite_before);
+    for(int y=0;y<160;++y) for(int x=0;x<240;++x)
+        if(!TextBounds{2,2,30,14}.contains(x,y)) CHECK(sprite_before[y*240+x]==sprite_after[y*240+x]);
+    CHECK(sprite_word.revert(sprites)&&sprites.video().preview_frame()==sprite_before);
     std::cout << "text lab tests passed\n";
 }

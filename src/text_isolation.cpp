@@ -132,7 +132,7 @@ bool TextLab::prepare_isolated_text(const Bus& bus, std::string_view text) {
     shared_uses=0;
     if (focus.kind == Kind::bitmap)
         return prepare_text(bus,text);
-    if (!focus.valid() || cells.empty() || text.size()>cells.size() ||
+    if (!focus.valid() || cells.empty() || (!word_bounds && text.size()>cells.size()) ||
         selected_frame!=bus.video().frames()) {
         status="Select current text cells first; replacement must fit.";
         return false;
@@ -208,7 +208,9 @@ bool TextLab::prepare_isolated_text(const Bus& bus, std::string_view text) {
         }
         cell.pixel=cell.graphic+(cell.v*8+cell.u)/(cell.bpp==4?2:1);
     }
+    auto palette=draft.focus.palette;
     draft.focus=draft.cells.front();
+    if (draft.word_bounds) draft.focus.palette=palette;
     if (!draft.prepare_text(*scratch,text)) { status=draft.status; return false; }
     for (auto p:draft.pending) touched.insert(p.address);
     if (!draft.apply(*scratch)) { status=draft.status; return false; }

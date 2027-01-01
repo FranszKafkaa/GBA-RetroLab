@@ -173,8 +173,11 @@ void studio(std::string path, const char* vectors, bool smoke, bool inspect, boo
             if (panel.visible && e.type == SDL_EVENT_MOUSE_BUTTON_DOWN &&
                 e.button.button == SDL_BUTTON_LEFT) {
                 require(SDL_ConvertEventToRenderCoordinates(renderer, &e));
+                bool editing_before=panel.textEditing;
                 panel.click(int(e.button.x), int(e.button.y), machine->cpu, machine->coverage,
                             machine->bus, SDL_GetModState() & SDL_KMOD_SHIFT);
+                if (!editing_before && panel.textEditing) SDL_StartTextInput(window);
+                if (editing_before && !panel.textEditing) SDL_StopTextInput(window);
                 paused = true;
             }
             if (e.type == SDL_EVENT_TEXT_INPUT && panel.textEditing) {
@@ -197,10 +200,11 @@ void studio(std::string path, const char* vectors, bool smoke, bool inspect, boo
                     panel.close_text();
                 else {
                     panel.textOpen = true;
+                    panel.reset_text_ocr();
                     panel.textLab.focus = {};
                     panel.textLab.cells.clear();
                     panel.textLab.length = 1;
-                    panel.textLab.status = "Click a visible pixel to inspect its source.";
+                    panel.textLab.status = "Click a word to select it; C selects pixels manually.";
                     if (!machine->bus.video().has_source_frame())
                         step = true; // capture one complete frame, then pause
                     paused = true;
@@ -355,6 +359,7 @@ void studio(std::string path, const char* vectors, bool smoke, bool inspect, boo
         // must never leave queued sound from a previous emulated state.
         audio.update(machine->bus, !paused && !muted && speed == 2);
         audio.submit(machine->bus);
+        if (panel.textOpen && !smoke && !inspect) panel.poll_text_ocr(machine->bus,paused);
         bool refresh = paused && panel.visible && !panel.textOpen && panel.ramOpen && !panel.manualScan;
         machine->detector.update(machine->bus, machine->cpu.state,
                                  !inspect && !smoke && (!paused || refresh), refresh);
@@ -527,6 +532,24 @@ void studio(std::string path, const char* vectors, bool smoke, bool inspect, boo
             if (iteration == 13) {
                 if (!panel.textOpen || !panel.manual)
                     throw std::runtime_error("Shift+T did not preserve ARM/Thumb selection");
+                // The platform-specific recognizer is separately tested on an
+                // original image. Here use a fixture result to exercise the real UI.
+                panel.textOcrFrame=panel.textAccurateFrame=machine->bus.video().frames();
+                panel.textWords={{"START",{16,16,48,30},1}};
+                panel.click_text(24+2*25,48+2*22,machine->bus,false);
+                if(!panel.textDetected || panel.textDetected->text!="START" || !panel.textLab.word_bounds)
+                    throw std::runtime_error("Word click did not select the full rectangle");
+                panel.click_text(552,246,machine->bus,false);
+                if(!panel.textEditing) throw std::runtime_error("Edit button did not open replacement");
+                panel.text_input("STOP");
+                panel.click_text(552,246,machine->bus,false);
+                if(panel.textLab.pending.empty()) throw std::runtime_error("Word preview button failed");
+                panel.click_text(552,246,machine->bus,false);
+                if(!panel.textApplied || !panel.textLab.pending.empty()) throw std::runtime_error("Word apply button failed");
+                panel.click_text(730,246,machine->bus,false);
+                if(panel.textApplied) throw std::runtime_error("Word undo button failed");
+                panel.click_text(560,300,machine->bus,false);
+                if(!panel.textDetails) throw std::runtime_error("Memory details button failed");
                 key_event(SDLK_T);
                 continue;
             }

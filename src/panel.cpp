@@ -11,6 +11,7 @@ using namespace panel_paint;
 void Panel::reset_for_rom(bool keep_breakpoint) {
     report = {};
     textLab = {};
+    reset_text_ocr();
     textEditing = textValueEdit = textSharedEdit = textPreview = textDirty = false;
     textInput.clear();
     tracked = {};
@@ -173,25 +174,8 @@ bool Panel::key(SDL_Keycode key, const Cpu& cpu, Bus& bus, Coverage& coverage) {
     }
     return true;
 }
-void Panel::click(int x, int y, const Cpu& cpu, const Coverage& coverage, const Bus& bus, bool extend) {
-    if (textOpen) {
-        if (textEditing)
-            return;
-        if (x >= 24 && x < 504 + extra && y >= 48 && y < 368) {
-            int sx = (x - 24) / 2 - extra / 4, sy = (y - 48) / 2;
-            int origin_x = textLab.focus.kind == Video::PixelKind::bitmap ? (textLab.x / 8) * 8 : textLab.focus.screen_x;
-            int origin_y = textLab.focus.kind == Video::PixelKind::bitmap ? (textLab.y / 8) * 8 : textLab.focus.screen_y;
-            if (textLab.focus.valid() && extend &&
-                (textLab.focus.rectifiable() || textLab.focus.kind == Video::PixelKind::bitmap) &&
-                sy >= origin_y && sy < origin_y + 8 && sx >= origin_x)
-                textLab.resize(bus, unsigned((sx - origin_x) / 8 + 1));
-            else
-                textLab.select(bus, sx, sy);
-            textPreview = false;
-            textDirty = true;
-        }
-        return;
-    }
+void Panel::click(int x, int y, const Cpu& cpu, const Coverage& coverage, Bus& bus, bool extend) {
+    if (textOpen) { click_text(x,y,bus,extend); return; }
     if (x >= 24 && x < 504 + extra && y >= 48 && y < 368) {
         pickX = (x - 24) / 2 - extra / 4;
         pickY = (y - 48) / 2;
@@ -313,7 +297,7 @@ void Panel::draw(SDL_Renderer* r, SDL_Texture* texture, const Cpu& cpu, const Bu
     }
     SDL_SetRenderViewport(r, nullptr);
     if (textOpen) {
-        text(24, 718, ink, "T TEXT LAB   CLICK PIXEL   SHIFT+CLICK / [ ] SELECT ROW   ENTER TEXT   V HEX   U UNDO");
+        text(24, 718, ink, "T TEXT LAB   CLICK WORD   C CELLS   G DETAILS   ENTER EDIT/PREVIEW/APPLY   U UNDO");
         text(24, 742, muted, "N NEXT FRAME   SPACE RUN   SHIFT+T ARM/THUMB   I DEBUGGER   D PLAYER RAM   K PNG");
     } else {
         text(24, 718, ink,

@@ -51,3 +51,30 @@ Coleta por pixel desativada fora do Text Lab e em clones do Player Discovery.
 Testes sintéticos incluem BG 4/8bpp, affine, OBJ, bitmap 16/8bpp, DMA, glifos
 reutilizados, preview sem alterar ciclos, patch e undo, rejeição de seleção
 obsoleta. O teste SDL exerce T, clique, entrada, preview, confirmação, U e Shift+T.
+
+
+## Modo palavra 0.6.9
+
+1. Abra com **T**, aguarde o reconhecimento local do frame pausado e clique em
+   qualquer parte da palavra. A seleção visual cobre toda a caixa reconhecida,
+   não apenas uma linha de células. O passe rápido é provisório e a leitura
+   precisa chega em segundo plano.
+2. Clique **Edit** (ou Enter), digite a substituição ASCII que caiba na caixa.
+   **Preview** produz a imagem em uma cópia, **Apply** grava os dados de vídeo
+   em memória e **Undo** (U) desfaz se o jogo não os tiver sobrescrito.
+3. **G / Show memory details** revela endereço do tilemap/OAM, bytes e
+   última instrução de escrita, quando conhecida. **C** alterna para as
+   ferramentas antigas de seleção de células, inclusive Shift+clique e [ / ].
+
+O backend macOS Vision é opcional, local e independente do jogo. A primeira
+inicialização do modelo pode levar alguns segundos; o reconhecimento não
+bloqueia a interface. Outros sistemas mantêm o modo manual. A confiança do
+OCR não garante precisão semântica, especialmente em fontes pequenas,
+idiomas e ícones misturados. Regiões de hardware ambíguas podem ser
+reconhecidas sem uma edição segura. A substituição usa a fonte de diagnóstico,
+não tenta reconstruir a fonte original; não modifica a string na ROM.
+
+Teste local com Fire Emblem: a palavra START foi reconhecida em uma caixa de
+34×14 pixels que cruzava 10 tiles e mais de um sprite. Substituir por STOP
+mudou 243 pixels dentro da caixa, zero fora, e o desfazer restaurou exatamente
+a imagem. Nenhum asset comercial foi incluído no repositório.

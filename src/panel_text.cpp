@@ -3,13 +3,104 @@
 #include <charconv>
 #include <cctype>
 #include <algorithm>
+#include <thread>
+#include <chrono>
 
 namespace retro {
 using namespace panel_paint;
 
+void Panel::reset_text_ocr() {
+    textJob={};
+    textOcrFrame=textJobFrame=textAccurateFrame=UINT64_MAX;
+    textApplied=false;
+    textWords.clear();
+    textDetected.reset();
+    textPickPending=false;
+    textManual=false;
+    textDetails=false;
+}
+
+void Panel::poll_text_ocr(const Bus& bus,bool paused) {
+    if (!text_ocr_available() || textManual) return;
+    auto frame=bus.video().frames();
+    if (textJob.valid() && textJob.wait_for(std::chrono::seconds(0))==std::future_status::ready) {
+        std::vector<RecognizedWord> result;
+        try { result=textJob.get(); } catch (...) {}
+        if(textJobFrame==frame) {
+            if(!textJobAccurate || !result.empty()) textWords=std::move(result);
+            textOcrFrame=frame;
+            if(textJobAccurate) textAccurateFrame=frame;
+            if((textPickPending||textDetected) && textLab.selected_frame==frame &&
+                !textEditing && textLab.pending.empty() && !textApplied && !textPreview) {
+                textPickPending=false;
+                select_text_at(bus,textPickX,textPickY);
+            }
+        }
+    }
+    if(!paused || !bus.video().has_source_frame() || textAccurateFrame==frame || textJob.valid())
+        return;
+    // The quick pass gives a provisional selection; refine in the background.
+    // Copy the already-rendered frame; neither request touches the live Bus.
+    textJobFrame=frame;
+    textJobAccurate=textOcrFrame==frame;
+    std::packaged_task<std::vector<RecognizedWord>()> task(
+        [pixels=bus.video().frame(),accurate=textJobAccurate] {return recognize_words(pixels,accurate);});
+    textJob=task.get_future();
+    std::thread(std::move(task)).detach();
+}
+
+void Panel::select_text_at(const Bus& bus,int x,int y) {
+    textDetected.reset();
+    textPickX=x; textPickY=y;
+    textApplied=false;
+    auto frame=bus.video().frames();
+    if(!textManual && textOcrFrame==frame) {
+        if(auto word=word_at(textWords,x,y)) {
+            textDetected=*word;
+            textLab.select_recognized_word(bus,word->bounds,x,y);
+            textPickPending=false;
+            return;
+        }
+    }
+    textLab.select(bus,x,y);
+    textPickPending=!textManual && text_ocr_available() && textAccurateFrame!=frame;
+    if(textPickPending)
+        textLab.status="Recognizing text locally... selected pixel will resolve automatically.";
+}
+
+void Panel::click_text(int x,int y,Bus& bus,bool extend) {
+    int panel_x=x-extra;
+    if(panel_x>=550 && panel_x<1080 && y>=232 && y<268) {
+        if(panel_x<724) text_key(SDLK_RETURN,bus);
+        else if(panel_x<899 && !textEditing && textLab.pending.empty()) text_key(SDLK_U,bus);
+        else if(panel_x>=899) text_key(SDLK_ESCAPE,bus);
+        return;
+    }
+    if(panel_x>=550 && panel_x<1080 && y>=288 && y<318) {
+        if(panel_x<810) text_key(SDLK_G,bus);
+        else text_key(SDLK_C,bus);
+        return;
+    }
+    if(textEditing || !textLab.pending.empty()) return;
+    if(x>=24 && x<504+extra && y>=48 && y<368) {
+        int sx=(x-24)/2-extra/4,sy=(y-48)/2;
+        if(sx<0 || sx>=Video::width) return;
+        int origin_x=textLab.focus.kind==Video::PixelKind::bitmap?(textLab.x/8)*8:textLab.focus.screen_x;
+        int origin_y=textLab.focus.kind==Video::PixelKind::bitmap?(textLab.y/8)*8:textLab.focus.screen_y;
+        if(extend && textLab.focus.valid() && sy>=origin_y && sy<origin_y+8 && sx>=origin_x) {
+            textDetected.reset();
+            textPickPending=false;
+            textManual=true;
+            textLab.resize(bus,unsigned((sx-origin_x)/8+1));
+        } else select_text_at(bus,sx,sy);
+        textPreview=false; textDirty=true;
+    }
+}
+
 void Panel::close_text() {
     textOpen = textEditing = textValueEdit = textSharedEdit = textPreview = false;
     textInput.clear();
+    reset_text_ocr();
     textLab.pending.clear();
     textDirty = true;
 }
@@ -59,6 +150,7 @@ bool Panel::text_key(SDL_Keycode key, Bus& bus) {
     if (!textLab.pending.empty()) {
         if (key == SDLK_RETURN) {
             textPreview = textLab.apply(bus);
+            textApplied = textPreview;
             textDirty = true;
         } else if (key == SDLK_ESCAPE) {
             textLab.cancel();
@@ -68,8 +160,33 @@ bool Panel::text_key(SDL_Keycode key, Bus& bus) {
         return true;
     }
     switch (key) {
+    case SDLK_G:
+        textDetails=!textDetails;
+        return true;
+    case SDLK_C:
+        textManual=!textManual;
+        textDetected.reset();
+        textPickPending=false;
+        textLab.word_bounds.reset();
+        textLab.cells.clear();
+        textLab.focus={};
+        textLab.status=textManual?"Manual cells: click a pixel, then Shift+click or [ ].":"Word mode: click a recognized word.";
+        return true;
+    case SDLK_ESCAPE:
+        textDetected.reset();
+        textPickPending=false;
+        textLab.cancel();
+        textLab.focus={};
+        textLab.word_bounds.reset();
+        textLab.cells.clear();
+        textPreview=false;
+        textDirty=true;
+        return true;
     case SDLK_LEFTBRACKET:
     case SDLK_RIGHTBRACKET:
+        textDetected.reset();
+        textPickPending=false;
+        textManual=true;
         if (textLab.resize(bus, key == SDLK_LEFTBRACKET ? std::max(1u, textLab.length - 1) :
                                                        std::min(30u, textLab.length + 1))) {
             textPreview = false;
@@ -83,15 +200,25 @@ bool Panel::text_key(SDL_Keycode key, Bus& bus) {
             textLab.status = "First select a visible pixel.";
             return true;
         }
+        if (textDetected && !textLab.word_bounds && key != SDLK_V) {
+            textLab.status="Word recognized, but not safely editable. C switches to manual cells.";
+            return true;
+        }
+        if (textPickPending && key != SDLK_V) {
+            textLab.status="Wait for recognition, or press C for manual cells.";
+            return true;
+        }
         textValueEdit = key == SDLK_V;
         textSharedEdit = key == SDLK_S;
         textInput.clear();
         textEditing = true;
         textLab.status = textValueEdit ? "Hex value: Enter previews, Esc cancels." :
-            "Type replacement (ASCII; 1 character per 8x8 cell).";
+            (textLab.word_bounds ? "Type replacement; Enter previews the whole word." :
+             "Type replacement (ASCII; 1 character per 8x8 cell).");
         return true;
     case SDLK_U:
         textPreview = textLab.revert(bus);
+        if(textPreview) {textApplied=false; textInput.clear();}
         textDirty = true;
         return true;
     default:
@@ -99,6 +226,14 @@ bool Panel::text_key(SDL_Keycode key, Bus& bus) {
     }
 }
 void Panel::draw_text_selection(SDL_Renderer* r) const {
+    if(textDetected) {
+        const auto b=textDetected->bounds;
+        SDL_FRect rect{float(24+extra/2+b.left*2),float(48+b.top*2),
+                       float((b.right-b.left)*2),float((b.bottom-b.top)*2)};
+        color(r,textLab.pending.empty()?teal:amber);
+        SDL_RenderRect(r,&rect);
+        return;
+    }
     if (!textLab.focus.valid())
         return;
     bool bitmap = textLab.focus.kind == Video::PixelKind::bitmap;
@@ -112,76 +247,90 @@ void Panel::draw_text_selection(SDL_Renderer* r) const {
     SDL_RenderRect(r, &rect);
 }
 void Panel::draw_text(SDL_Renderer* r, const Bus& bus, const Coverage& cov) {
-    auto message = [&](int x, int y, int c, const std::string& text) { label(r, x, y, c, text); };
-    box(r, 534, 48, 562, 646, surface);
-    message(550, 66, teal, "TEXT LAB / LIVE VIDEO MEMORY");
-    message(550, 88, muted, "Click an opaque glyph. No ROM-specific text tables.");
-    message(550, 108, muted, "The source is the rendered pixel, not necessarily the original string.");
-    const auto& s = textLab.focus;
-    if (!s.valid()) {
-        message(550, 160, amber, "CLICK A CHARACTER OR ANY VISIBLE PIXEL");
-        message(550, 184, ink, "BG / OBJ / AFFINE / BITMAP sources are identified");
-        message(550, 204, ink, "from the actual PPU output. [ ] extends a tiled row.");
-        message(550, 228, muted, "Text preview changes are temporary; game may redraw.");
-    } else {
-        using K = Video::PixelKind;
-        std::string kind = s.kind == K::object ? "OBJ " + num((s.reference - oam_base - 4) / 8) :
-                           s.kind == K::bitmap ? "BITMAP BG" + num(s.layer) :
-                           (s.kind == K::affine ? "AFFINE BG" : "BG") + num(s.layer);
-        message(550, 142, ink, kind + "    " + num(s.bpp) + "BPP   PIXEL (" +
-                num(textLab.x) + "," + num(textLab.y) + ")");
-        message(550, 164, muted, "MAP / OAM / PIXEL REF");
-        message(820, 164, teal, addr(s.reference));
-        message(550, 186, muted, "GRAPHIC DATA");
-        message(820, 186, teal, addr(s.graphic));
-        message(550, 208, muted, "PIXEL BYTE ADDRESS");
-        message(820, 208, teal, addr(s.pixel));
-        message(550, 230, muted, "PALETTE INDEX");
-        message(820, 230, ink, s.bpp == 16 ? "RGB555" : num(s.palette));
-        message(550, 252, muted, "TILE / STYLE");
-        message(820, 252, ink, addr(s.entry));
-        auto evidence = [&](int y, uint32_t at, const char* name) {
-            auto ev = cov.video_write(at);
-            message(550, y, muted, name);
-            bool valid = tracking && ev.valid && bus.peek(at & ~1u, 2) == ev.value;
-            if (!valid) { message(820, y, amber, "UNKNOWN / STALE"); return; }
-            message(820, y, blue, addr(ev.pc) + (ev.channel >= 0 ? " DMA" + num(ev.channel) : " CPU"));
-            if (ev.source)
-                message(550, y + 20, teal, "DIRECT DMA SOURCE " + addr(ev.source));
+    auto message=[&](int x,int y,int c,const std::string& value) {
+        // SDL debug text is ASCII. Never reinterpret UTF-8 bytes as addresses.
+        std::string printable;
+        for(unsigned char ch:value) printable+=ch>=32&&ch<127?char(ch):'?';
+        if(printable.size()>64) printable=printable.substr(0,61)+"...";
+        label(r,x,y,c,printable);
+    };
+    box(r,534,48,562,646,surface);
+    message(550,66,teal,"TEXT LAB / WORD EDITOR");
+    message(550,88,muted,"Click a word in the game. C switches to manual cells.");
+    const bool current=textLab.selected_frame==bus.video().frames();
+    const bool detected=textDetected.has_value() && current;
+    box(r,550,112,530,108,active);
+    message(560,123,muted,"DETECTED TEXT");
+    std::string original=detected?textDetected->text:
+        textManual?"MANUAL CELL MODE":!text_ocr_available()?"OCR UNAVAILABLE":
+        textJob.valid()?"RECOGNIZING...":textLab.focus.valid()?"NO WORD RECOGNIZED":"CLICK A WORD";
+    message(560,145,detected?teal:ink,original);
+    message(560,173,muted,"REPLACE WITH");
+    message(560,194,ink,textEditing?textInput+"_":(!textLab.pending.empty()||textApplied)?textInput:
+        "Select text, then Enter or click Edit.");
+    auto button=[&](int x,int width,const char* text,int c) {
+        box(r,x,232,width,36,c);
+        message(x+10,246,ink,text);
+    };
+    button(550,170,textEditing?"PREVIEW / ENTER":!textLab.pending.empty()?"APPLY / ENTER":"EDIT / ENTER",active);
+    button(725,170,"UNDO / U",empty);
+    button(900,180,"CANCEL / ESC",empty);
+    box(r,550,288,260,30,active);
+    message(560,300,teal,textDetails?"G  HIDE MEMORY DETAILS":"G  SHOW MEMORY DETAILS");
+    box(r,815,288,265,30,empty);
+    message(825,300,ink,textManual?"C  WORD MODE":"C  MANUAL CELLS");
+    const auto& s=textLab.focus;
+    if(textDetails && s.valid()) {
+        using K=Video::PixelKind;
+        std::string kind=s.kind==K::object?"OBJ "+num((s.reference-oam_base-4)/8):
+            s.kind==K::bitmap?"BITMAP BG"+num(s.layer):
+            (s.kind==K::affine?"AFFINE BG":"BG")+num(s.layer);
+        message(550,333,ink,kind+"  "+num(s.bpp)+"BPP   PIXEL ("+num(textLab.x)+","+num(textLab.y)+")");
+        message(550,355,muted,"MAP / OAM / PIXEL REF");message(820,355,teal,addr(s.reference));
+        message(550,377,muted,"GRAPHIC DATA");message(820,377,teal,addr(s.graphic));
+        message(550,399,muted,"PIXEL BYTE ADDRESS");message(820,399,teal,addr(s.pixel));
+        message(550,421,muted,"PALETTE / TILE STYLE");
+        message(820,421,ink,num(s.palette)+" / "+addr(s.entry));
+        auto evidence=[&](int y,uint32_t at,const char* name) {
+            auto ev=cov.video_write(at);
+            message(550,y,muted,name);
+            bool valid=tracking&&ev.valid&&bus.peek(at&~1u,2)==ev.value;
+            if(!valid){message(820,y,amber,"UNKNOWN / STALE");return;}
+            message(820,y,blue,addr(ev.pc)+(ev.channel>=0?" DMA"+num(ev.channel):" CPU"));
+            if(ev.source) message(550,y+18,teal,"DIRECT DMA SOURCE "+addr(ev.source));
         };
-        evidence(280, s.reference, "LAST REF WRITE PC");
-        evidence(326, s.pixel, "LAST PIXEL WRITE PC");
-        message(550, 370, ink, "CELLS " + num(textLab.cells.size()) + "  FRAME " + num(textLab.selected_frame) +
-                (textLab.selected_frame == bus.video().frames() ? "  [ / ] EXTEND" : "  STALE: CLICK AGAIN"));
-        for (unsigned i = 0; i < std::min<size_t>(textLab.cells.size(), 6); ++i) {
-            const auto& cell = textLab.cells[i];
-            message(550, 392 + int(i) * 18, muted, num(i + 1) + "  " + addr(cell.reference));
-            message(780, 392 + int(i) * 18, teal, "VRAM " + addr(cell.graphic));
+        evidence(445,s.reference,"LAST REF WRITE PC");
+        evidence(485,s.pixel,"LAST PIXEL WRITE PC");
+        message(550,525,ink,"CELLS "+num(textLab.cells.size())+"  FRAME "+num(textLab.selected_frame));
+        for(unsigned i=0;i<std::min<size_t>(textLab.cells.size(),6);++i) {
+            const auto& cell=textLab.cells[i];
+            message(550,540+int(i)*12,muted,num(i+1)+" "+addr(cell.reference)+"  VRAM "+addr(cell.graphic));
         }
-    }
-    box(r, 550, 518, 530, 56, active);
-    if (textEditing) {
-        message(560, 526, amber, textValueEdit ? "HEX VALUE / ENTER TO PREVIEW" : (textSharedEdit ? "SHARED EDIT / ENTER PREVIEW" : "ISOLATED ASCII TEXT / ENTER PREVIEW"));
-        message(560, 548, ink, textInput + "_");
-    } else if (!textLab.pending.empty()) {
-        message(560, 526, amber, "CURRENT-REG PREVIEW / ENTER APPLY / ESC CANCEL");
-        message(560, 548, ink, num(textLab.pending.size()) + " halfwords; " +
-                num(textLab.shared_uses) + " other visible tile uses");
     } else {
-        message(560, 526, ink, "ENTER ISOLATED TEXT   S SHARED   V HEX VALUE");
-        message(560, 548, muted, "U  UNDO LAST EDIT     N  FRAME     SPACE  RUN");
-    }
-    std::string status = textLab.status;
-    for (int line = 0; line < 3 && !status.empty(); ++line) {
-        size_t n = std::min<size_t>(65, status.size());
-        if (n < status.size()) {
-            auto split = status.rfind(' ', n);
-            if (split > 0 && split != std::string::npos) n = split + 1;
+        if(detected) {
+            auto percent=int(textDetected->confidence*100+0.5f);
+            message(550,342,teal,(textAccurateFrame==bus.video().frames()?"RECOGNIZED WORD  /  ":"QUICK OCR (REFINING) / ")+num(percent)+"% CONFIDENCE");
+            message(550,365,textLab.word_bounds?ink:amber,textLab.word_bounds?
+                "Full word selected, including all tile rows.":
+                "Recognized, but this word is not safely editable.");
+            message(550,393,muted,"Visual text, not proven ROM string. ASCII replacement.");
+        } else {
+            message(550,342,ink,"1. Click the word you want to change.");
+            message(550,365,ink,"2. Enter a replacement; Preview first.");
+            message(550,388,ink,"3. Apply or cancel. Undo restores memory.");
         }
-        message(550, 588 + line * 18, amber, status.substr(0, n));
-        status.erase(0, n);
+        message(550,433,muted,"C: manual cells   Shift+click / [ ]: extend row");
+        message(550,454,muted,"V: hex value   S: shared edit (may affect other uses)");
+        message(550,475,muted,"N: next frame   Space: run");
+        if(!current && s.valid()) message(550,502,amber,"FRAME ADVANCED: click the current word again.");
     }
-    message(550, 650, muted, "Shared VRAM graphics can change other screen positions.");
-    message(550, 670, muted, "Original ROM text/encoding: unknown until traced.");
+    std::string status=textLab.status;
+    for(int line=0;line<3&&!status.empty();++line) {
+        size_t n=std::min<size_t>(64,status.size());
+        if(n<status.size()) {auto split=status.rfind(' ',n);if(split!=std::string::npos&&split>0)n=split+1;}
+        message(550,(textDetails?612:590)+line*16,amber,status.substr(0,n));status.erase(0,n);
+    }
+    message(550,660,muted,"Live visual edits are temporary; games may redraw.");
+    message(550,680,muted,"Original ROM text/encoding: unknown until traced.");
 }
 } // namespace retro
