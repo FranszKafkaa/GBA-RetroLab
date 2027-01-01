@@ -14,6 +14,9 @@ void validate_access(uint32_t address, uint8_t width) {
 bool range_contains(uint32_t address, uint8_t width, uint32_t base, size_t size) {
     return address >= base && uint64_t(address - base) + width <= size;
 }
+bool unused_memory(uint32_t address) {
+    return (address >= 0x4000 && address < ewram_base) || address >= 0x10000000;
+}
 
 } // namespace
 std::string hex(uint32_t x) {
@@ -95,6 +98,34 @@ uint32_t Bus::peek(uint32_t address, uint8_t width) const {
         value |= uint32_t(bytes[i]) << (i * 8);
     return value;
 }
+// The GBA does not signal a bus fault for CPU data accesses to unused
+// memory. The internal instruction prefetch (not Game Pak WAITCNT) supplies
+// the undriven bus value. See GBATEK, "Reading from Unused Memory".
+uint32_t Bus::open_bus_word(uint32_t pc) const {
+    try {
+        if (last_fetch_width_ == 4)
+            return peek(pc + 8, 4);
+        const uint32_t next = peek(pc + 4, 2);
+        const unsigned region = pc >> 24;
+        if (region == 0 || region == 7) {
+            auto first = pc & 2 ? peek(pc + 2, 2) : next;
+            auto second = pc & 2 ? next : peek(pc + 6, 2);
+            return first | (second << 16);
+        }
+        if (region == 3) {
+            // Common IWRAM pipeline case. A preceding data load or DMA
+            // can replace the old halfword; exact latch behavior is future work.
+            const auto old = peek(pc + 2, 2);
+            return pc & 2 ? old | (next << 16) : next | (old << 16);
+        }
+        return next | (next << 16); // THUMB on a 16-bit memory region.
+    } catch (const std::runtime_error&) {
+        // If the approximate prefetch falls beyond mapped code, retain
+        // the most recent successful fetch instead of failing the data access.
+        return last_fetch_width_ == 2 ? last_fetch_value_ | (last_fetch_value_ << 16)
+                                      : last_fetch_value_;
+    }
+}
 uint32_t Bus::read(uint32_t address, uint8_t width, AccessKind kind, uint32_t pc,
                    uint64_t instruction) {
     validate_access(address, width);
@@ -105,10 +136,18 @@ uint32_t Bus::read(uint32_t address, uint8_t width, AccessKind kind, uint32_t pc
         value = vector_latch_ >> (8 * (address & 3));
         if (width < 4)
             value &= width == 1 ? 0xff : 0xffff;
+    } else if (kind == AccessKind::read && active_ < 0 && unused_memory(address)) {
+        value = open_bus_word(pc) >> (8 * (address & 3));
+        if (width < 4)
+            value &= width == 1 ? 0xff : 0xffff;
     } else {
         value = peek(address, width);
         if (kind == AccessKind::fetch && address < 0x4000)
             vector_latch_ = vectors_.size() >= (address & ~3u) + 4 ? peek(address & ~3u, 4) : value;
+    }
+    if (kind == AccessKind::fetch) {
+        last_fetch_width_ = width;
+        last_fetch_value_ = value;
     }
     if (width == 2 && serial(address) && eeprom_.response)
         --eeprom_.response;
@@ -132,7 +171,8 @@ void Bus::write(uint32_t address, uint8_t width, uint32_t value, uint32_t pc,
         write_io(offset, uint16_t(value << shift), width == 1 ? uint16_t(255 << shift) : 0xffff);
         if (width == 4)
             write_io(offset + 2, uint16_t(value >> 16), 0xffff);
-    } else if (address >= 0x4000) { // Writes to BIOS are ignored but still traced.
+    } else if (address >= 0x4000 && !unused_memory(address)) {
+        // Writes to BIOS and unused memory are ignored but still traced.
         if (width == 1 && address >= palette_base && address < rom_base) {
             auto offset = address & 0x1ffff;
             if (offset >= 0x18000)

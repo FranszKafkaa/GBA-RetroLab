@@ -37,6 +37,7 @@ Core must not depend on a GUI, compiler backend or netplay. Trace sinks observe 
 - **Maintainability:** CPU decoding, hardware/MMIO, rendering, debugger, discovery experiments/session and Studio panels are separated; see [code reading guide](leitura-do-codigo.md).
 - **Direct Sound:** timestamped signed PCM events for FIFO A/B, timer 0/1 and cascades; queue occupancy, underflow and DMA requests exposed. Optional bounded observation, variable native PWM clock controlled by SOUNDBIAS, deterministic resampled stereo PCM at 32768 Hz, playback-only reconstruction filter (default) and optional adaptive anti-imaging filter and SDL3 playback; PSG and WAV export remain pending.
 - **Validation:** macOS Studio passed 12/12 CTest tests, including SDL dummy audio submission. The optional Mario replay is a separate local test with results matching 0.5.3. GitHub Actions runs the headless suite on pushes and PRs to main.
+- **Save:** in-session EEPROM transfer and open-bus game-save regression pass for Save & Continue and Save & Quit. Persistent save files are not yet implemented.
 - **Outstanding:** broader real-game validation across genres, causal verification of other player attributes, full hardware timing and compatibility, persistent save support, PSG accuracy and audio resource inspection, complete provenance, temporal replay, mod editing/export, recompilation and netplay.
 
 ## Resource explorer requirements

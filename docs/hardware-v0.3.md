@@ -55,6 +55,27 @@ de leitura especulativa. Leituras da região de vetores feitas de fora dela
 devolvem a última palavra de instrução buscada ali. O debugger mantém acesso
 direto com `peek`. EWRAM e IWRAM têm espelhos nas respectivas regiões.
 
+### Open bus (correção na 0.6.6)
+
+Leituras de dados CPU das regiões sem memória física (0x00004000–0x01FFFFFF
+e 0x10000000–0xFFFFFFFF) devolvem uma aproximação do prefetch interno ARM/THUMB.
+Escritas são ignoradas e continuam visíveis no trace. O acesso de depuração
+`peek` e fetches não mapeados continuam estritos. O subtipo IWRAM considera
+o caso comum do pipeline (não todo latch alterado por LDR/DMA).
+O comportamento de DMA e MMIO não utilizados permanece limitado.
+
+O teste opcional `save_game` reproduz ambas as opções de salvamento do Mario
+sem gravar arquivos:
+
+```sh
+cmake --build build/cmake --target save_game
+./build/cmake/save_game caminho/para/programa.gba
+```
+
+O teste real registrou as gravações EEPROM e a continuação da execução.
+Persistência em arquivo continua uma etapa separada. Ver seção "Reading
+from Unused Memory" no GBATEK para o comportamento de barramento.
+
 As duas filas de 32 bytes consomem uma amostra por estouro do timer escolhido.
 Quando restam até 16 bytes, o DMA configurado repõe quatro palavras.
 `fifo_level` e `fifo_sample` permitem conferir o nível e o último byte.
@@ -67,7 +88,7 @@ execute um passo da CPU ou `service_dma`.
 O tempo de pipeline, prefetch, IRQ e timers é aproximado. Pedidos simultâneos
 de uma mesma fonte podem ser agrupados até o atendimento. O DRQ é um sinal
 injetado pelo hospedeiro. Não há câmera, renderização, reprodução de áudio
-ou emulação geral de open bus. Campos DMA de escrita retornam zero na leitura.
+ou emulação completa de open bus. Campos DMA de escrita retornam zero na leitura.
 Casos imprevisíveis de operandos ARM podem gerar erro. Os testes são
 sintéticos e não certificam compatibilidade com jogos ou hardware físico.
 

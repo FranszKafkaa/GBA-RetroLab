@@ -199,6 +199,13 @@ O detector é testado com coordenadas independentes, coordenadas acopladas, escr
 
 Esses resultados não significam compatibilidade total com o catálogo de GBA. A precisão temporal é aproximada, e o projeto permanece em alpha.
 
+### Salvamento em jogo (EEPROM)
+
+A gravação EEPROM durante a sessão está disponível. O teste opcional
+`save_game` verifica Save & Continue e Save & Quit com uma ROM local
+fornecida pelo usuário, sem distribuir arquivos de jogo. Salvamento
+persistente em arquivos entre sessões ainda está no roadmap.
+
 ## Roadmap
 
 | Marco | Objetivo | Estado |

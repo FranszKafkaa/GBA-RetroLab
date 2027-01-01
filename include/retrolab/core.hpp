@@ -109,6 +109,9 @@ class Bus {
     uint16_t keys_{}, key_control_{};
     std::vector<uint8_t> vectors_;
     uint32_t vector_latch_{};
+    uint32_t last_fetch_value_{};
+    uint8_t last_fetch_width_{4};
+    uint32_t open_bus_word(uint32_t pc) const;
     struct Timer {
         uint16_t reload{}, count{}, control{};
         unsigned phase{};

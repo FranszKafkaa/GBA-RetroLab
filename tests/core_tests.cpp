@@ -100,6 +100,31 @@ void bus_test() {
     throws([&] { (void)b.peek(0x040003fc, 4); });
     CHECK(decode_arm(0xef000000).op == Op::swi);
 }
+void open_bus_test() {
+    // ARM data read uses the prefetched word, not an emulator exception.
+    Bus arm(words({0xe5901000, 0xe1a00000, 0x12345678}));
+    Cpu a(arm);
+    a.state.r[0] = 0x10000000;
+    a.step();
+    CHECK(a.state.r[1] == 0x12345678);
+    // THUMB on a 16-bit ROM bus mirrors the halfword at PC+4.
+    // LDRB R1,[R0], followed by a synthetic prefetch value.
+    Recorder trace;
+    Bus thumb(words({0x46c07801, 0x46c0abcd}), &trace);
+    Cpu t(thumb);
+    t.set_cpsr(0x3f);
+    t.state.r[0] = 0xe0000001;
+    t.step();
+    CHECK(t.state.r[1] == 0xab);
+    CHECK(trace.events.back().address == 0xe0000001 && trace.events.back().value == 0xab);
+    CHECK(thumb.read(0x00004000, 4, AccessKind::read, rom_base, 1) == 0xabcdabcd);
+    CHECK(thumb.read(0x10000002, 2, AccessKind::read, rom_base, 1) == 0xabcd);
+    thumb.write(0xe0000040, 1, 0x55, rom_base, 1);
+    CHECK(thumb.peek(ewram_base, 1) == 0);
+    // Debugger reads and impossible instruction fetches remain strict.
+    throws([&] { (void)thumb.peek(0xe0000040, 1); });
+    throws([&] { (void)thumb.read(0xe0000040, 2, AccessKind::fetch, 0xe0000040, 1); });
+}
 void transfer_test() {
     Bus b(words({0xe59f0008, 0xe5c10001, 0xe5d12001, 0xe5113000, 0x12345678}));
     Cpu c(b);
@@ -382,6 +407,7 @@ int main() {
         arithmetic_test();
         branch_test();
         bus_test();
+        open_bus_test();
         transfer_test();
         header_test();
         conditional_test();
@@ -390,7 +416,7 @@ int main() {
         multiply_test();
         thumb_test();
         thumb_transfer_test();
-        std::cout << "12 test groups passed\n";
+        std::cout << "13 test groups passed\n";
         return 0;
     } catch (const std::exception& e) {
         std::cerr << e.what() << '\n';
