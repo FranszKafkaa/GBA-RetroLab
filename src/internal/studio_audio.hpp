@@ -7,7 +7,7 @@ namespace retro {
 class StudioAudio {
     SDL_AudioStream* stream_{};
     bool active_{}, playing_{};
-    unsigned filter_mode_{}; // clean, filter, raw
+    unsigned filter_mode_{1}; // clean, filter (default), raw
     unsigned underruns_{};
     PlaybackFilter filter_;
     SourceFilter source_filter_;

@@ -30,7 +30,9 @@ acima de 5 kHz passa de aproximadamente 0,805% a 0,158%, mantendo o RMS
 praticamente igual (1.348 a 1.344). É uma opção de limpeza perceptual,
 não uma reprodução exata do espectro do hardware/mGBA.
 
-**F** alterna três perfis: `clean` (padrão), `filter` (0.6.5) e `raw`.
+**F** alterna três perfis: `filter` (0.6.5, padrão), `raw` e `clean` (experimental).
+A avaliação auditiva do usuário preferiu `filter`: o modo `clean` atenuou
+demais os agudos. Portanto o corte adaptativo não é mais o padrão.
 A comparação permite escolher sem baixar o volume ou alterar a ROM.
 
 ## 0.6.5 — Filtro de reconstrução de saída (alpha)

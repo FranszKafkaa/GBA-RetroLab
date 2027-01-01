@@ -108,7 +108,7 @@ O último comando abre a demo Sunset; não é necessário fornecer uma ROM para 
 ./build/cmake/retrolab_studio --audio-test
 ```
 
-Abra sua ROM normalmente para ouvir o áudio Direct Sound emulado. O Studio reproduz áudio em velocidade 1x e limpa a fila ao pausar, trocar de ROM ou entrar no debugger. Pressione **F** para comparar `clean` (anti-imagens adaptativo, padrão), `filter` (filtro anterior) e `raw` (PCM bruto).
+Abra sua ROM normalmente para ouvir o áudio Direct Sound emulado. O Studio reproduz áudio em velocidade 1x e limpa a fila ao pausar, trocar de ROM ou entrar no debugger. Pressione **F** para comparar `filter` (filtro de reconstrução, padrão), `raw` (PCM bruto) e `clean` (anti-imagens adaptativo experimental).
 
 Para executar uma ROM fornecida por você ou exportar uma imagem:
 

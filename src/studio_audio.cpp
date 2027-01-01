@@ -133,6 +133,8 @@ unsigned StudioAudio::submit(Bus& bus) {
 
 void studio_audio_test(bool audible) {
     StudioAudio output;
+    if (std::string_view(output.filter_name()) != "filter")
+        throw std::runtime_error("The preferred default must be filter");
     if (!output.available())
         throw std::runtime_error("Cannot open SDL audio device");
     Bus bus({0, 0, 0, 0});
@@ -190,11 +192,14 @@ void studio_audio_test(bool audible) {
     }
     output.reset(bus);
     output.toggle_filter();
-    if (std::string_view(output.filter_name()) != "filter")
-        throw std::runtime_error("Original playback filter toggle failed");
-    output.toggle_filter();
     if (std::string_view(output.filter_name()) != "raw")
         throw std::runtime_error("Raw playback toggle failed");
+    output.toggle_filter();
+    if (std::string_view(output.filter_name()) != "clean")
+        throw std::runtime_error("Clean playback toggle failed");
+    output.toggle_filter();
+    if (std::string_view(output.filter_name()) != "filter")
+        throw std::runtime_error("Preferred filter toggle failed");
     bus.advance(512);
     if (output.active() || !bus.pcm_frames().empty())
         throw std::runtime_error("Audio did not stop on reset");
