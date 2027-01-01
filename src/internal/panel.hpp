@@ -19,6 +19,13 @@ struct Panel {
     int pinned{-1}, pickX{}, pickY{};
     bool pickPending{}, playerOpen{true};
     bool ramOpen{}, manualScan{}, busy{};
+    bool resourceOpen{};
+    Video::PixelSource resourcePixel;
+    int resourceX{},resourceY{};
+    unsigned resourcePart{},resourceByte{},resourceNode{};
+    void draw_resource(SDL_Renderer*,const Bus&,const Coverage&);
+    void click_resource(int x,int y,const Bus&,const Coverage&);
+    uint32_t resource_address() const;
     bool audioOpen{};
     AudioClip audioClip;
     std::string audioStatus;

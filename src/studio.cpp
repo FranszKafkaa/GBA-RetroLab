@@ -148,6 +148,7 @@ void studio(std::string path, const char* vectors, bool smoke, bool inspect, boo
             SDL_SetWindowSize(window, Panel::width + panel.extra, Panel::height);
         } else {
             panel.editing = false;
+            panel.resourceOpen = false;
             panel.audioOpen = false;
             audio.stop_preview();
             panel.close_text();
@@ -208,6 +209,7 @@ void studio(std::string path, const char* vectors, bool smoke, bool inspect, boo
             if(e.key.key==SDLK_A && (e.key.mod&SDL_KMOD_SHIFT) && !panel.editing) {
                 if(!panel.visible) toggle();
                 panel.close_text();
+                panel.resourceOpen=false;
                 panel.audioOpen=!panel.audioOpen;
                 if(panel.audioOpen) panel.audioClip.discontinuity();
                 paused=true;
@@ -241,6 +243,23 @@ void studio(std::string path, const char* vectors, bool smoke, bool inspect, boo
                 if(e.key.key==SDLK_D || e.key.key==SDLK_T) {
                     panel.audioOpen=false;audio.stop_preview();
                 }
+            }
+            if(e.key.key==SDLK_R && (e.key.mod&SDL_KMOD_SHIFT) && !panel.editing) {
+                if(!panel.visible) toggle();
+                panel.close_text();panel.audioOpen=false;audio.stop_preview();
+                panel.resourceOpen=!panel.resourceOpen;panel.resourcePixel={};
+                paused=true;
+                if(panel.resourceOpen&&!machine->bus.video().has_source_frame()) step=true;
+                continue;
+            }
+            if(panel.resourceOpen) {
+                if(e.key.key==studio_keys::trace) {
+                    panel.key(e.key.key,machine->cpu,machine->bus,machine->coverage);continue;
+                }
+                if(e.key.key==SDLK_J) {
+                    panel.resourceByte^=1;panel.resourceNode=0;continue;
+                }
+                if(e.key.key==SDLK_D || e.key.key==SDLK_T) panel.resourceOpen=false;
             }
             if (e.key.key == SDLK_T && !(e.key.mod & SDL_KMOD_SHIFT) && !panel.editing) {
                 if (!panel.visible)
@@ -292,7 +311,7 @@ void studio(std::string path, const char* vectors, bool smoke, bool inspect, boo
                 toggle();
                 continue;
             }
-            if (panel.visible && !panel.audioOpen &&
+            if (panel.visible && !panel.audioOpen && !panel.resourceOpen &&
                 panel.key(e.key.key, machine->cpu, machine->bus, machine->coverage))
                 continue;
             switch (e.key.key) {
@@ -353,7 +372,7 @@ void studio(std::string path, const char* vectors, bool smoke, bool inspect, boo
                 next = path;
             if (!next.empty()) {
                 machine = std::make_unique<Machine>(next, vectors);
-                machine->bus.set_pixel_capture(smoke || panel.textOpen);
+                machine->bus.set_pixel_capture(smoke || panel.textOpen || panel.resourceOpen);
                 SDL_StopTextInput(window);
                 audio.reset(machine->bus);
                 initialize_discovery_cache();
@@ -424,7 +443,7 @@ void studio(std::string path, const char* vectors, bool smoke, bool inspect, boo
                 panel.sourceUndoAvailable=machine->originUndo.has_value();
             }
             // Pay the per-pixel provenance cost only while Text Lab is open.
-            machine->bus.set_pixel_capture(smoke || panel.textOpen);
+            machine->bus.set_pixel_capture(smoke || panel.textOpen || panel.resourceOpen);
             audio.update(machine->bus, !paused && !muted && speed == 2 && !step && !instruction);
             if(panel.audioOpen) {
                 if(!machine->bus.pcm_capture()) machine->bus.set_pcm_capture(true);
@@ -434,6 +453,7 @@ void studio(std::string path, const char* vectors, bool smoke, bool inspect, boo
                 if(machine->bus.direct_sound_capture()) machine->bus.set_direct_sound_capture(false);
             }
             if (!paused || step || instruction) {
+                panel.resourcePixel={};
                 auto keys=uint16_t(read_gba_buttons());
                 machine->originUndo.reset();
                 panel.sourceUndoAvailable=false;
@@ -510,7 +530,7 @@ void studio(std::string path, const char* vectors, bool smoke, bool inspect, boo
             panel.sourceDecompressions.assign(events.begin(),events.end());
             panel.poll_text_ocr(machine->bus,paused);
         }
-        bool refresh = paused && panel.visible && !panel.textOpen && !panel.audioOpen && panel.ramOpen && !panel.manualScan;
+        bool refresh = paused && panel.visible && !panel.textOpen && !panel.audioOpen && !panel.resourceOpen && panel.ramOpen && !panel.manualScan;
         machine->detector.update(machine->bus, machine->cpu.state,
                                  !inspect && !smoke && (!paused || refresh), refresh);
         panel.busy = machine->detector.running();
@@ -528,7 +548,7 @@ void studio(std::string path, const char* vectors, bool smoke, bool inspect, boo
         if (audio.underruns())
             title += " (underruns: " + std::to_string(audio.underruns()) + ")";
         title += "   |   " + (status.empty()
-                                  ? "T Text   Shift+A Audio   I Debug   O Open   Space Pause   N Step   +/- Speed   K PNG"
+                                  ? "T Text   Shift+A Audio   Shift+R Resources   I Debug   O Open   Space Pause   N Step   +/- Speed   K PNG"
                                   : status);
         SDL_SetWindowTitle(window, title.c_str());
         int w, h;
@@ -751,6 +771,23 @@ void studio(std::string path, const char* vectors, bool smoke, bool inspect, boo
             }
             if(iteration==21) {
                 if(panel.audioOpen) throw std::runtime_error("Audio Lab close failed");
+                key_event(SDLK_H);key_event(SDLK_R);continue;
+            }
+            if(iteration==22) {
+                if(!panel.tracking) throw std::runtime_error("Trace must be enabled");
+                key_event(SDLK_R,SDL_KMOD_SHIFT);key_event(SDLK_N);continue;
+            }
+            if(iteration==23) {
+                if(!panel.resourceOpen) throw std::runtime_error("Resource Lab did not open");
+                key_event(SDLK_N);continue;
+            }
+            if(iteration==24) {
+                panel.click(64,88,machine->cpu,machine->coverage,machine->bus);
+                if(!panel.resourcePixel.valid() ||
+                   machine->coverage.provenance().at(panel.resource_address()).count<2)
+                    throw std::runtime_error("Resource Lab pixel lineage missing: frame="+std::to_string(machine->bus.video().frames())+" valid="+std::to_string(panel.resourcePixel.valid())+" address="+hex(panel.resource_address())+" count="+std::to_string(machine->coverage.provenance().at(panel.resource_address()).count)+" coverage="+std::to_string(machine->coverage.observed()));
+                panel.click(560,250,machine->cpu,machine->coverage,machine->bus);
+                if(panel.resourceOpen||panel.cell==0) throw std::runtime_error("Resource Lab ROM link failed");
                 break;
             }
             SDL_Event key{};

@@ -1,5 +1,6 @@
 #pragma once
 #include "retrolab/core.hpp"
+#include "retrolab/provenance.hpp"
 #include <map>
 #include <tuple>
 
@@ -20,6 +21,10 @@ class Coverage final : public TraceSink {
     explicit Coverage(unsigned size);
     void on_access(const AccessEvent&) override;
     void on_decompression(const DecompressionEvent&) override;
+    void on_resource_transfer(const ResourceTransfer& event) override { provenance_.transfer(event); }
+    void on_cpu_memory(const CpuMemoryTransfer& event) override { provenance_.cpu_memory(event); }
+    void on_debug_patch(uint32_t address,uint32_t width) override;
+    const Provenance& provenance() const { return provenance_; }
     std::span<const DecompressionEvent> decompressions() const {return decompressions_;}
     struct WriteEvidence {
         uint32_t pc{}, source{};
@@ -54,6 +59,7 @@ class Coverage final : public TraceSink {
 
   private:
     std::vector<uint8_t> bytes_;
+    Provenance provenance_;
     std::array<Block, cells> blocks_{};
     unsigned stride_, seen_{};
     bool truncated_{};

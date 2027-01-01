@@ -29,14 +29,40 @@ struct DecompressionEvent {
     uint32_t source{}, destination{}, length{}, pc{};
     uint64_t cycle{};
 };
+enum class ResourceTransferKind : uint8_t { dma, bios_copy, bios_fill, lz77, cpu_copy };
+struct ResourceTransfer {
+    uint32_t source{}, destination{}, pc{};
+    uint64_t cycle{};
+    uint8_t width{};
+    ResourceTransferKind kind{};
+};
+struct CpuMemoryTransfer {
+    uint32_t address{}, pc{}, value{}, cpsr{};
+    uint64_t instruction{}, cycle{};
+    uint8_t reg{}, width{};
+    bool load{};
+};
 struct TraceSink {
     virtual ~TraceSink() = default;
     virtual void on_access(const AccessEvent&) = 0;
     virtual void on_decompression(const DecompressionEvent&) {}
+    virtual void on_resource_transfer(const ResourceTransfer&) {}
+    virtual void on_cpu_memory(const CpuMemoryTransfer&) {}
+    virtual void on_debug_patch(uint32_t, uint32_t) {}
 };
 class Bus {
 
   public:
+    void note_cpu_memory(uint32_t address,uint32_t pc,uint32_t value,uint32_t cpsr,
+                         uint64_t instruction,uint8_t reg,uint8_t width,bool load) {
+        if(trace_ && !serial(address))
+            trace_->on_cpu_memory({address,pc,value,cpsr,instruction,cycles_,reg,width,load});
+    }
+    void note_resource_transfer(uint32_t source, uint32_t destination, uint8_t width,
+                                ResourceTransferKind kind, uint32_t pc) {
+        if(trace_ && !(width==2 && serial(source)))
+            trace_->on_resource_transfer({source,destination,pc,cycles_,width,kind});
+    }
     void note_decompression(const DecompressionEvent& event) {if(trace_)trace_->on_decompression(event);}
     void set_trace(TraceSink* trace) {
         trace_ = trace;

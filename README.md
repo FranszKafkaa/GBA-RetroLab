@@ -6,7 +6,7 @@
 
 **Explore o Game Boy Advance por dentro. Um emulador escrito do zero para quem quer entender jogos, não apenas executá-los.**
 
-`C++23` · `SDL3` · `ARM7TDMI` · `v0.6.14-alpha`
+`C++23` · `SDL3` · `ARM7TDMI` · `v0.7.0-alpha`
 
 [O que é](#o-que-é-o-retrolab) · [Recursos](#recursos) · [Começar](#começar) · [Arquitetura](#arquitetura) · [Roadmap](#roadmap)
 
@@ -35,6 +35,7 @@ Imagine poder pausar um jogo, seguir as instruções ARM/THUMB que ele executa, 
 | **Resource Explorer** | Inspecionar o mapa de cobertura de ROM, bytes, transferências DMA e prévias gráficas. | Disponível, parcial |
 | **Automatic Player Discovery** | Detectar candidatos a coordenadas X/Y e rastrear os PCs que leem e escrevem na RAM. | Experimental |
 | **Direct Sound / FIFO** | Eventos PCM de 8 bits, ciclos, timers, nível da FIFO e requisições DMA. | Experimental |
+| **Resource Lab** | Shift+R: clique em um pixel e navegue por dados, mapa/OAM, paleta e cadeias de DMA, LZ77 e cópias verificadas até a ROM. | Alpha (0.7) |
 | **Audio Explorer** | Shift+A abre captura estéreo de até 4 segundos, waveform, eventos FIFO e status PSG, reprodução/loop e exportação WAV local. | Experimental (0.6.14) |
 | **Áudio Direct Sound + PSG** | Seis canais, mixer estéreo com DAC/PWM variável, filtros de saída, reprodução SDL3 a 1x e mute com Y. | Experimental (0.6.14) |
 | **Busca manual de RAM** | Comparar amostras, filtrar valores e acompanhar endereços. | Disponível |
@@ -211,7 +212,7 @@ Se você quer compreender ou contribuir com o código, comece pelo **[guia de le
 
 ## Validação
 
-O RetroLab usa programas sintéticos originais, casos de CPU, barramento, periféricos, pixel rendering, debugger e descoberta automática. A validação local da v0.6.14 no macOS aprovou os 17 testes do CTest com Studio. A suíte headless inclui o mixer, a temporização Direct Sound e os quatro PSG. O workflow de CI executa a suíte headless sem SDL, ROM comercial ou BIOS.
+O RetroLab usa programas sintéticos originais, casos de CPU, barramento, periféricos, pixel rendering, debugger e descoberta automática. A validação local da v0.7.0 no macOS aprovou os 18 testes do CTest com Studio. A suíte headless inclui o mixer, a temporização Direct Sound e os quatro PSG. O workflow de CI executa a suíte headless sem SDL, ROM comercial ou BIOS.
 
 O detector é testado com coordenadas independentes, coordenadas acopladas, escritas condicionais a direções e formatos de ponto fixo alternativos. Existe ainda um replay opcional usando uma ROM local fornecida pelo usuário, sem uma tabela prévia de endereços.
 
@@ -247,8 +248,8 @@ persistente em arquivos entre sessões ainda está no roadmap.
 | v0.6.11 | Text Origin: strings originais, replay e verificação OCR | Alpha |
 | v0.6.12 | Contexto de palavras e evidência de texto pré-renderizado LZ77 | Alpha |
 | v0.6.13 | PSG: dois pulsos, canal wave, ruído e mixer estéreo | Entregue |
-| v0.6.14 | Audio Explorer: captura, waveform, FIFO, PSG, reprodução e WAV | [Alpha atual](docs/audio-v0.6.md#0614--audio-explorer) |
-| v0.7 | Proveniência: rastrear ROM → RAM → VRAM → pixel | Planejado |
+| v0.6.14 | Audio Explorer: captura, waveform, FIFO, PSG, reprodução e WAV | [Entregue](docs/audio-v0.6.md#0614--audio-explorer) |
+| v0.7 | Proveniência: rastrear ROM → RAM → VRAM → pixel | [Alpha atual](docs/provenance-v0.7.md) |
 | v0.8 | RetroTrace temporal: snapshots e replay determinístico | Planejado |
 | v0.9 | RetroMod: criar, testar e compartilhar mods para GBA (sprites, paletas, dados e patches de ROM) | Planejado |
 | Futuro | RetroRecompiler para blocos ARM/THUMB e RetroNetplay experimental | Planejado |

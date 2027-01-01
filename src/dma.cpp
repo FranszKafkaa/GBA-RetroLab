@@ -51,6 +51,7 @@ void Bus::run_dma(int i, uint32_t pc, uint64_t instruction) {
             }
             auto value = read(channel.from, width, AccessKind::read, pc, instruction);
             write(channel.to, width, value, pc, instruction);
+            note_resource_transfer(channel.from,channel.to,uint8_t(width),ResourceTransferKind::dma,pc);
             channel.from += address_stride(source_mode);
             channel.to += address_stride(destination_mode);
             sequential = true;

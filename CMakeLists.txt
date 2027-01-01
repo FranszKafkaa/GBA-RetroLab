@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(RetroLab VERSION 0.6.14 LANGUAGES CXX)
+project(RetroLab VERSION 0.7.0 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -29,6 +29,7 @@ endif()
 # Observation, detached experiments and explicit reversible debugger edits.
 add_library(retrolab_debug
   src/debug.cpp
+  src/provenance.cpp
   src/text_lab.cpp
   src/text_isolation.cpp
   src/text_origin.cpp
@@ -48,6 +49,9 @@ if(BUILD_TESTING)
   add_executable(bios_tests tests/bios_tests.cpp)
   target_link_libraries(bios_tests PRIVATE retrolab_core)
   add_test(NAME bios COMMAND bios_tests)
+  add_executable(provenance_tests tests/provenance_tests.cpp)
+  target_link_libraries(provenance_tests PRIVATE retrolab_debug)
+  add_test(NAME provenance COMMAND provenance_tests)
   add_executable(debug_tests tests/debug_tests.cpp)
   target_link_libraries(debug_tests PRIVATE retrolab_debug)
   add_test(NAME coverage COMMAND debug_tests)
@@ -92,6 +96,7 @@ if(RETROLAB_STUDIO)
       src/studio_audio.cpp
       src/panel.cpp
       src/panel_audio.cpp
+      src/panel_resource.cpp
       src/panel_text.cpp
       src/panel_origin.cpp
       src/panel_ram.cpp

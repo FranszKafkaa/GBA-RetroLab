@@ -92,10 +92,13 @@ bool Cpu::bios(unsigned service) {
         auto emit = [&](uint8_t byte) {
             decoded.push_back(byte);
             unsigned n = unsigned(decoded.size());
-            if (!vram)
+            if (!vram) {
                 write(destination + n - 1, 1, byte);
-            else if (!(n & 1))
+                bus_.note_resource_transfer(registers[0],destination+n-1,1,ResourceTransferKind::lz77,registers[15]);
+            } else if (!(n & 1)) {
                 write(destination + n - 2, 2, decoded[n - 2] | (unsigned(byte) << 8));
+                bus_.note_resource_transfer(registers[0],destination+n-2,2,ResourceTransferKind::lz77,registers[15]);
+            }
         };
         while (decoded.size() < length) {
             const unsigned flags = next_byte();
@@ -131,6 +134,7 @@ bool Cpu::bios(unsigned service) {
         unsigned burst = fast ? 8 : 1;
         for (unsigned n = 0; n < count; n += burst) {
             uint32_t data[8];
+            uint32_t first_source=source;
             for (unsigned i = 0; i < burst; ++i) {
                 data[i] = fill ? fill_value : read(source, width);
                 if (!fill)
@@ -138,6 +142,13 @@ bool Cpu::bios(unsigned service) {
             }
             for (unsigned i = 0; i < burst; ++i) {
                 write(destination, width, data[i]);
+                // FastSet reads a burst before writing it. Do not claim
+                // lineage if aliased source bytes may have been overwritten.
+                if((first_source>>24)!=(destination>>24) || (!fast && !fill &&
+                   ((source-width)>>24)==(destination>>24) &&
+                   ((source-width)&0x7fff)!=(destination&0x7fff)))
+                    bus_.note_resource_transfer(first_source+(fill?0:i*width),destination,
+                        uint8_t(width),fill?ResourceTransferKind::bios_fill:ResourceTransferKind::bios_copy,registers[15]);
                 destination += width;
             }
             bus_.service_dma(registers[15], state.instructions);

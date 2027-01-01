@@ -30,24 +30,25 @@ Core must not depend on a GUI, compiler backend or netplay. Trace sinks observe 
 | [0.6.11 (alpha)](text-lab-v0.6.7.md#text-origin-0611) | Original strings via causal replay | ASCII/UTF-16LE candidates, recent checkpoint replay, observed read and OCR verification before apply |
 | [0.6.12 (alpha)](text-lab-v0.6.7.md#contexto-e-texto-pré-renderizado-0612) | Context-aware word matches and observed LZ77 raster origin | Whole-word boundaries, contextual ranking, exact local opening-caption raster match |
 | [0.6.13 (alpha)](audio-v0.6.md#0613--psg-quatro-canais) | Four PSG channels and stereo PWM mixing | Pulse/sweep, envelope/length, banked wave RAM, noise and combined FIFO tests; four active channels measured in local RPG |
-| [0.6.14 (current alpha)](audio-v0.6.md#0614--audio-explorer) | Audio Explorer and WAV export | Bounded PCM capture, waveform, FIFO metadata, PSG status, playback/loop and explicit local export |
-| 0.7 | Provenance | Direct DMA/copy and known decompression tracking, clickable ROM -> RAM -> VRAM -> pixel chain |
+| [0.6.14 (alpha)](audio-v0.6.md#0614--audio-explorer) | Audio Explorer and WAV export | Bounded PCM capture, waveform, FIFO metadata, PSG status, playback/loop and explicit local export |
+| [0.7 (current alpha)](provenance-v0.7.md) | Provenance | Direct DMA/copy and known decompression tracking, clickable ROM -> RAM -> VRAM -> pixel chain |
 | 0.8 | Time travel | Restore and replay produce matching full-state hashes |
 | 0.9 | RetroMod: mod creation and testing | Edit graphics and game data, preview changes in Studio, apply and revert a patch on a user-supplied ROM, and export IPS/BPS without distributing the original ROM |
 | Later | Recompiler, netplay | Differential function tests; reproducible synchronized sessions |
 | [Future platform: PlayStation](#future-platform-playstation) | Independent PS1 core with the same RetroLab workflow | Feature parity with the mature GBA tools, validated against original fixtures and local games |
 
-## Current baseline (0.6.14-alpha, 2027-01-01)
+## Current baseline (0.7.0-alpha, 2027-01-01)
 
 - **Core:** original C++23 ARM/THUMB interpreter, bus, MMIO, timers, DMA, IRQ and approximate BIOS routines; SDL3 is optional.
 - **Studio:** PPU modes 0–5, sprite/tile/palette inspection, ROM coverage and DMA associations, disassembly, single execution breakpoint, instruction/frame stepping, native 3:2, 16:10 and 16:9 viewports and PNG capture.
 - **Player RAM:** automatic experiments on cloned machine state, independent X/Y validation, fixed-point and alternate-input fallbacks, read/write PC evidence, per-ROM cache revalidation and manual scan with sprite movement matching. Coordinates can be confirmed; other actor attributes remain hypotheses until causally verified. No universal detection guarantee.
 - **Maintainability:** CPU decoding, hardware/MMIO, rendering, debugger, discovery experiments/session and Studio panels are separated; see [code reading guide](leitura-do-codigo.md).
 - **Direct Sound:** timestamped signed PCM events for FIFO A/B, timer 0/1 and cascades; queue occupancy, underflow and DMA requests exposed. Optional bounded observation, variable native PWM clock controlled by SOUNDBIAS, deterministic resampled stereo PCM at 32768 Hz, playback-only reconstruction filter (default) and optional adaptive anti-imaging filter and SDL3 playback; Four PSG channels are now mixed on the same PWM grid; Audio Explorer captures and exports local stereo PCM; complete timing/analog precision remains experimental.
-- **Validation:** macOS Studio passed 17/17 CTest tests, including SDL dummy audio submission. Local Fire Emblem reached the new-game and personal-information screens. The optional Mario replay is a separate local test with results matching 0.5.3. GitHub Actions runs the headless suite on pushes and PRs to main.
+- **Validation:** macOS Studio passed 18/18 CTest tests, including SDL dummy audio submission. Local Fire Emblem reached the new-game and personal-information screens. The optional Mario replay is a separate local test with results matching 0.5.3. GitHub Actions runs the headless suite on pushes and PRs to main.
+- **Resource Lab:** Shift+R traverses per-byte observed ROM/RAM/VRAM/palette/OAM chains through DMA, BIOS CpuSet/FastSet and LZ77, and adjacent aligned same-register LDR/STR. Unknown and overwritten data remain unknown; ROM node opens coverage.
 - **Text Lab:** T opens local macOS word recognition, isolated whole-word editing across tiles and sprites, per-pixel source capture, VRAM/OAM address inspection, direct DMA and CPU write evidence, isolated bitmap-font patch preview and undo. Exact ASCII/UTF-16LE source strings can be replay-verified and replaced in-session in the original game font. Recent BIOS LZ77 resources can be matched against the complete visual line; matching raster assets are reported separately, without claiming an editable string. General compressed/custom encoding decoding and ROM mod export remain future work.
 - **Save:** in-session SRAM and EEPROM transfer and open-bus game-save regression pass for Save & Continue and Save & Quit. Persistent save files are not yet implemented.
-- **Outstanding:** broader real-game validation across genres, causal verification of other player attributes, full hardware timing and compatibility, persistent save support, PSG accuracy and engine-specific audio resource parsing, complete provenance, temporal replay, mod editing/export, recompilation and netplay.
+- **Outstanding:** broader real-game validation across genres, causal verification of other player attributes, full hardware timing and compatibility, persistent save support, PSG accuracy and engine-specific audio resource parsing, more general dynamic data-flow provenance, temporal replay, mod editing/export, recompilation and netplay.
 
 ## Resource explorer requirements
 

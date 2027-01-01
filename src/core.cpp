@@ -81,6 +81,7 @@ bool Bus::patch_rom(uint32_t address,std::span<const uint8_t> bytes) {
     auto updated=std::make_shared<std::vector<uint8_t>>(*rom_);
     std::copy(bytes.begin(),bytes.end(),updated->begin()+(address-rom_base));
     rom_=std::move(updated);
+    if(trace_) trace_->on_debug_patch(address,uint32_t(bytes.size()));
     return true;
 }
 void Bus::patch_ram(uint32_t address, uint8_t width, uint32_t value) {
@@ -89,6 +90,7 @@ void Bus::patch_ram(uint32_t address, uint8_t width, uint32_t value) {
     auto bytes = writable(address, width);
     for (size_t i = 0; i < bytes.size(); ++i)
         bytes[i] = uint8_t(value >> (8 * i));
+    if(trace_) trace_->on_debug_patch(address,width);
 }
 void Bus::patch_video_halfword(uint32_t address, uint16_t value) {
     if ((address & 1) || !((address >= vram_base && address < vram_base + 0x18000) ||
@@ -97,6 +99,7 @@ void Bus::patch_video_halfword(uint32_t address, uint16_t value) {
     auto bytes = writable(address, 2);
     bytes[0] = uint8_t(value);
     bytes[1] = uint8_t(value >> 8);
+    if(trace_) trace_->on_debug_patch(address,2);
 }
 // Debugger and discovery reads do not advance clocks or consume EEPROM bits.
 uint32_t Bus::peek(uint32_t address, uint8_t width) const {

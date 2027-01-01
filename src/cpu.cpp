@@ -128,6 +128,8 @@ void Cpu::transfer(const Instruction& instruction, uint32_t base, uint32_t offse
                               : instruction.rd == 15    ? pc + 12
                                                         : state.r[instruction.rd];
         bus_.write(aligned_address, width, value_to_store, pc, sequence);
+        if(instruction.op==Op::str && instruction.rd!=15 && address==aligned_address)
+            bus_.note_cpu_memory(aligned_address,pc,value_to_store,state.cpsr,sequence,instruction.rd,width,false);
     }
     if (instruction.writeback)
         state.r[instruction.rn] = updated_base;
@@ -136,6 +138,8 @@ void Cpu::transfer(const Instruction& instruction, uint32_t base, uint32_t offse
             next_pc = loaded_value & ~3u;
         else
             state.r[instruction.rd] = loaded_value;
+        if(instruction.op==Op::ldr && instruction.rd!=15 && address==aligned_address && !instruction.sign)
+            bus_.note_cpu_memory(aligned_address,pc,loaded_value,state.cpsr,sequence,instruction.rd,width,true);
         bus_.advance(1);
     }
 }

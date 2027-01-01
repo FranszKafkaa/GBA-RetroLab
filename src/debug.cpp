@@ -18,10 +18,11 @@ unsigned video_halfword(uint32_t address) {
 }
 
 Coverage::Coverage(unsigned size)
-    : bytes_(size), stride_(std::max(1u, (size + cells - 1) / cells)), video_writes_(0xc400) {}
+    : bytes_(size), provenance_(size), stride_(std::max(1u, (size + cells - 1) / cells)), video_writes_(0xc400) {}
 void Coverage::pause() {
     pending_ = {};
     last_dma_read_ = {};
+    provenance_.clear();
     cursor_ = limit;
     std::fill(video_writes_.begin(), video_writes_.end(), WriteEvidence{});
 }
@@ -38,7 +39,23 @@ void Coverage::on_decompression(const DecompressionEvent& event) {
     if(decompressions_.size()>=128)decompressions_.erase(decompressions_.begin());
     decompressions_.push_back(event);
 }
+void Coverage::on_debug_patch(uint32_t address,uint32_t width) {
+    if(address>=rom_base && address<0x0e000000) provenance_.clear();
+    else provenance_.invalidate(address,width,UINT64_MAX);
+    if(address>=palette_base&&address<rom_base) {
+        for(unsigned i=0;i<width;i+=2) {
+            auto n=video_halfword(address+i);
+            if(n!=no_video) video_writes_[n]={};
+        }
+    }
+}
 void Coverage::on_access(const AccessEvent& event) {
+    if(event.kind==AccessKind::write) {
+        // Byte writes to video can replicate or be ignored. In either case
+        // invalidating both bytes is conservative, never false attribution.
+        const bool video_byte=event.width==1 && event.address>=palette_base && event.address<rom_base;
+        provenance_.invalidate(video_byte?event.address&~1u:event.address,video_byte?2:event.width,event.cycle);
+    }
     const auto dma = last_dma_read_;
     last_dma_read_ = {};
     if (event.kind == AccessKind::read && event.dma_channel >= 0)
