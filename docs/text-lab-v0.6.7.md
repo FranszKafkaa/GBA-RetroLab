@@ -78,3 +78,14 @@ Teste local com Fire Emblem: a palavra START foi reconhecida em uma caixa de
 34×14 pixels que cruzava 10 tiles e mais de um sprite. Substituir por STOP
 mudou 243 pixels dentro da caixa, zero fora, e o desfazer restaurou exatamente
 a imagem. Nenhum asset comercial foi incluído no repositório.
+
+
+## Correção 0.6.10
+
+O fundo é estimado pelo entorno da caixa OCR, não pela mediana interna:
+letras densas podiam dominar a caixa e inverter a escolha de tinta, fazendo
+a substituição ficar preta sobre preto. Um preview isolado de texto não vazio
+que resulte inteiramente uniforme é recusado. No frame 119 do Fire Emblem,
+a substituição de 2003 por TESTS mostrou 70 pixels brancos sobre o fundo
+preto; a regressão START→STOP continuou alterando 243 pixels dentro e zero
+fora, com undo exato. Testes sintéticos cobrem ambas as cores e a recusa.

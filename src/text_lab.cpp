@@ -169,6 +169,14 @@ bool TextLab::select_recognized_word(const Bus& bus,TextBounds bounds,int px,int
     for(int y=bounds.top;y<bounds.bottom;++y) for(int x=bounds.left;x<bounds.right;++x) {
         auto c=frame[y*Video::width+x]; levels.push_back(luminance(c)); ++counts[c];
     }
+    // OCR boxes can be tight enough that ink fills most of the interior.
+    // Estimate the background using the surrounding ring instead; the
+    // interior median can otherwise mistake white letters for the background.
+    std::vector<int> border;
+    for(int y=std::max(0,bounds.top-2); y<std::min(Video::height,bounds.bottom+2); ++y)
+        for(int x=std::max(0,bounds.left-2); x<std::min(Video::width,bounds.right+2); ++x)
+            if(!bounds.contains(x,y)) border.push_back(luminance(frame[y*Video::width+x]));
+    if(!border.empty()) levels=std::move(border);
     auto mid=levels.begin()+levels.size()/2;
     std::nth_element(levels.begin(),mid,levels.end());
     int best=bus.video().source_at(px,py).valid()?0:-1, ax=px, ay=py;

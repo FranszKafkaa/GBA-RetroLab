@@ -25,14 +25,15 @@ Core must not depend on a GUI, compiler backend or netplay. Trace sinks observe 
 | [0.6.6 (alpha)](audio-v0.6.md) | Source-rate-aware anti-imaging filter | Preserve passband, reduce high-frequency images, bypass at higher source rates |
 | [0.6.7 (alpha)](text-lab-v0.6.7.md) | Text Lab: PPU provenance and live text graphics editing | Generic BG/OBJ/affine/bitmap source addresses, direct DMA evidence, isolated raster edit and undo |
 | [0.6.8 (alpha)](hardware-v0.3.md#compatibilidade-068) | Cartridge SRAM and BIOS IRQ wait/LZ77 | Synthetic SRAM, IRQ, LZ77 tests and local RPG boot/menu replay |
-| [0.6.9 (current alpha)](text-lab-v0.6.7.md#modo-palavra-069) | Recognized word selection and simplified Text Lab | macOS OCR, generic multi-row/multi-OBJ isolated edit, exact undo; manual fallback |
-| [0.6.10–0.6.x (next)](audio-v0.6.md) | Audio Explorer, PSG, WAV export | Inspect sample metadata, waveform and playback; four PSG channels tested |
+| [0.6.9 (alpha)](text-lab-v0.6.7.md#modo-palavra-069) | Recognized word selection and simplified Text Lab | macOS OCR, generic multi-row/multi-OBJ isolated edit, exact undo; manual fallback |
+| [0.6.10 (current alpha)](text-lab-v0.6.7.md#correção-0610) | Word contrast and invisible preview guard | Dense text foreground regression and actual local boot-screen text preview |
+| [0.6.11–0.6.x (next)](audio-v0.6.md) | Audio Explorer, PSG, WAV export | Inspect sample metadata, waveform and playback; four PSG channels tested |
 | 0.7 | Provenance | Direct DMA/copy and known decompression tracking, clickable ROM -> RAM -> VRAM -> pixel chain |
 | 0.8 | Time travel | Restore and replay produce matching full-state hashes |
 | 0.9 | RetroMod: mod creation and testing | Edit graphics and game data, preview changes in Studio, apply and revert a patch on a user-supplied ROM, and export IPS/BPS without distributing the original ROM |
 | Later | Recompiler, netplay | Differential function tests; reproducible synchronized sessions |
 
-## Current baseline (0.6.9-alpha, 2027-01-01)
+## Current baseline (0.6.10-alpha, 2027-01-01)
 
 - **Core:** original C++23 ARM/THUMB interpreter, bus, MMIO, timers, DMA, IRQ and approximate BIOS routines; SDL3 is optional.
 - **Studio:** PPU modes 0–5, sprite/tile/palette inspection, ROM coverage and DMA associations, disassembly, single execution breakpoint, instruction/frame stepping, native 3:2, 16:10 and 16:9 viewports and PNG capture.

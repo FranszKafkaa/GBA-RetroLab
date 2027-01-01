@@ -125,13 +125,30 @@ class ScratchTiles {
     }
     bool borrowed_nonblank() const { return borrowed_nonblank_; }
 };
+bool visible_replacement(const Bus& bus,TextBounds bounds,std::string_view text) {
+    if(text.find_first_not_of(' ')==std::string_view::npos) return true; // explicit erasure
+    auto frame=bus.video().preview_frame();
+    auto first=frame[bounds.top*Video::width+bounds.left];
+    for(int y=bounds.top;y<bounds.bottom;++y) for(int x=bounds.left;x<bounds.right;++x)
+        if(frame[y*Video::width+x]!=first) return true;
+    return false;
+}
 } // namespace
 
 bool TextLab::prepare_isolated_text(const Bus& bus, std::string_view text) {
     pending.clear();
     shared_uses=0;
-    if (focus.kind == Kind::bitmap)
-        return prepare_text(bus,text);
+    if (focus.kind == Kind::bitmap) {
+        if(!prepare_text(bus,text)) return false;
+        if(word_bounds) {
+            auto scratch=std::make_unique<Bus>(bus);
+            for(auto p:pending) scratch->patch_video_halfword(p.address,p.after);
+            if(!visible_replacement(*scratch,*word_bounds,text)) {
+                pending.clear();status="Replacement is invisible. Choose another source.";return false;
+            }
+        }
+        return true;
+    }
     if (!focus.valid() || cells.empty() || (!word_bounds && text.size()>cells.size()) ||
         selected_frame!=bus.video().frames()) {
         status="Select current text cells first; replacement must fit.";
@@ -214,6 +231,10 @@ bool TextLab::prepare_isolated_text(const Bus& bus, std::string_view text) {
     if (!draft.prepare_text(*scratch,text)) { status=draft.status; return false; }
     for (auto p:draft.pending) touched.insert(p.address);
     if (!draft.apply(*scratch)) { status=draft.status; return false; }
+    if(word_bounds && !visible_replacement(*scratch,*word_bounds,text)) {
+        status="Replacement is invisible. Choose another source.";
+        return false;
+    }
     for (auto address:touched) {
         uint16_t before=bus.peek(address,2), after=scratch->peek(address,2);
         if (before!=after)

@@ -6,7 +6,7 @@
 
 **Explore o Game Boy Advance por dentro. Um emulador escrito do zero para quem quer entender jogos, não apenas executá-los.**
 
-`C++23` · `SDL3` · `ARM7TDMI` · `v0.6.9-alpha`
+`C++23` · `SDL3` · `ARM7TDMI` · `v0.6.10-alpha`
 
 [O que é](#o-que-é-o-retrolab) · [Recursos](#recursos) · [Começar](#começar) · [Arquitetura](#arquitetura) · [Roadmap](#roadmap)
 
@@ -208,7 +208,7 @@ Se você quer compreender ou contribuir com o código, comece pelo **[guia de le
 
 ## Validação
 
-O RetroLab usa programas sintéticos originais, casos de CPU, barramento, periféricos, pixel rendering, debugger e descoberta automática. A validação local da v0.6.9 no macOS aprovou os 14 testes do CTest com Studio. A suíte headless inclui o mixer e a temporização Direct Sound. O workflow de CI executa a suíte headless sem SDL, ROM comercial ou BIOS.
+O RetroLab usa programas sintéticos originais, casos de CPU, barramento, periféricos, pixel rendering, debugger e descoberta automática. A validação local da v0.6.10 no macOS aprovou os 14 testes do CTest com Studio. A suíte headless inclui o mixer e a temporização Direct Sound. O workflow de CI executa a suíte headless sem SDL, ROM comercial ou BIOS.
 
 O detector é testado com coordenadas independentes, coordenadas acopladas, escritas condicionais a direções e formatos de ponto fixo alternativos. Existe ainda um replay opcional usando uma ROM local fornecida pelo usuário, sem uma tabela prévia de endereços.
 
@@ -239,8 +239,9 @@ persistente em arquivos entre sessões ainda está no roadmap.
 | v0.6.6 | Filtro adaptativo anti-imagens | Alpha |
 | v0.6.7 | Text Lab: proveniência visual e edição em memória | Alpha |
 | v0.6.8 | Compatibilidade: SRAM, espera de IRQ da BIOS e LZ77 | Alpha |
-| v0.6.9 | Text Lab: reconhecimento visual e edição por palavra | Alpha atual |
-| v0.6.10–0.6.x | Audio Explorer, captura WAV e canais PSG | [Próximas etapas](docs/audio-v0.6.md) |
+| v0.6.9 | Text Lab: reconhecimento visual e edição por palavra | Alpha |
+| v0.6.10 | Text Lab: contraste e proteção contra preview invisível | Alpha atual |
+| v0.6.11–0.6.x | Audio Explorer, captura WAV e canais PSG | [Próximas etapas](docs/audio-v0.6.md) |
 | v0.7 | Proveniência: rastrear ROM → RAM → VRAM → pixel | Planejado |
 | v0.8 | RetroTrace temporal: snapshots e replay determinístico | Planejado |
 | v0.9 | RetroMod: criar, testar e compartilhar mods para GBA (sprites, paletas, dados e patches de ROM) | Planejado |

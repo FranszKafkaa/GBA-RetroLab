@@ -1,5 +1,6 @@
 #include "retrolab/text_lab.hpp"
 #include <iostream>
+#include <algorithm>
 
 using namespace retro;
 #define CHECK(x) do { if (!(x)) throw std::runtime_error("Failed: " #x); } while (false)
@@ -167,5 +168,29 @@ int main() {
     for(int y=0;y<160;++y) for(int x=0;x<240;++x)
         if(!TextBounds{2,2,30,14}.contains(x,y)) CHECK(sprite_before[y*240+x]==sprite_after[y*240+x]);
     CHECK(sprite_word.revert(sprites)&&sprites.video().preview_frame()==sprite_before);
+    // Dense, antialiased light lettering must not use the dark background
+    // as ink simply because the foreground fills most of the OCR box.
+    Bus dense({0,0,0,0}); setup(dense);
+    dense.write(vram_base+2048,2,0xa001,0,0);
+    dense.write(vram_base+2050,2,0xa002,0,0);
+    dense.write(palette_base+2*161,2,0x7fff,0,0);
+    dense.write(palette_base+2*175,2,0,0,0);
+    for(unsigned tile:{1u,2u}) for(unsigned i=0;i<32;i+=2)
+        dense.write(vram_base+tile*32+i,2,(i<4||i>=28)?0xffff:0x1111,0,0);
+    dense.advance(280896);
+    TextLab dense_word;
+    CHECK(dense_word.select_recognized_word(dense,{0,0,16,8},4,0));
+    CHECK(dense_word.focus.palette==161);
+    CHECK(dense_word.prepare_isolated_text(dense,"HI")&&dense_word.apply(dense));
+    auto dense_output=dense.video().preview_frame();
+    CHECK(std::count(dense_output.begin(),dense_output.end(),uint16_t(0x7fff))>0);
+    CHECK(dense_word.revert(dense));
+    // Refuse a nonempty replacement that renders entirely invisible.
+    dense.write(palette_base+2*161,2,0,0,0);
+    dense.advance(280896);
+    TextLab invisible;
+    CHECK(invisible.select_word(dense,{0,0,16,8},4,3));
+    CHECK(!invisible.prepare_isolated_text(dense,"HI")&&invisible.pending.empty());
+
     std::cout << "text lab tests passed\n";
 }
