@@ -164,6 +164,7 @@ void Bus::advance(uint32_t clocks) {
         } else {
             if (line == 160) {
                 video_.front_.swap(video_.back_);
+                video_.finish_source_frame();
                 video_.sides_.swap(video_.next_sides_);
                 ++video_.frames_;
                 if (status_ & 8)

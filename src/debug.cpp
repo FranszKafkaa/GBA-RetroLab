@@ -2,9 +2,51 @@
 #include <algorithm>
 
 namespace retro {
+namespace {
+constexpr unsigned no_video = 0xffffffffu;
+unsigned video_halfword(uint32_t address) {
+    switch (address >> 24) {
+    case 5: return 0xc200 + ((address & 1023) >> 1);
+    case 6: {
+        auto offset = address & 0x1ffff;
+        return (offset >= 0x18000 ? offset - 0x8000 : offset) >> 1;
+    }
+    case 7: return 0xc000 + ((address & 1023) >> 1);
+    default: return no_video;
+    }
+}
+}
+
 Coverage::Coverage(unsigned size)
-    : bytes_(size), stride_(std::max(1u, (size + cells - 1) / cells)) {}
+    : bytes_(size), stride_(std::max(1u, (size + cells - 1) / cells)), video_writes_(0xc400) {}
+void Coverage::pause() {
+    pending_ = {};
+    last_dma_read_ = {};
+    cursor_ = limit;
+    std::fill(video_writes_.begin(), video_writes_.end(), WriteEvidence{});
+}
+Coverage::WriteEvidence Coverage::video_write(uint32_t address) const {
+    auto i = video_halfword(address);
+    return i == no_video ? WriteEvidence{} : video_writes_[i];
+}
 void Coverage::on_access(const AccessEvent& event) {
+    const auto dma = last_dma_read_;
+    last_dma_read_ = {};
+    if (event.kind == AccessKind::read && event.dma_channel >= 0)
+        last_dma_read_ = event;
+    if (event.kind == AccessKind::write && video_halfword(event.address) != no_video) {
+        bool pair = dma.width && dma.dma_channel == event.dma_channel &&
+                    dma.instruction == event.instruction && dma.width == event.width &&
+                    dma.value == event.value;
+        for (unsigned i = 0; i < event.width; i += 2) {
+            auto n = video_halfword(event.address + i);
+            if (n == no_video)
+                continue;
+            video_writes_[n] = event.width == 1 ? WriteEvidence{} : WriteEvidence{
+                event.pc, pair ? dma.address + i : 0, event.cycle,
+                uint16_t(event.value >> (8 * i)), event.dma_channel, true};
+        }
+    }
     // Pair only the two halves of one bus transfer, never arbitrary CPU reads/writes.
     if (pending_.width) {
         auto read = pending_;

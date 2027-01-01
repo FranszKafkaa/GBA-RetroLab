@@ -1,5 +1,6 @@
 #pragma once
 #include "retrolab/discovery.hpp"
+#include "retrolab/text_lab.hpp"
 #include <SDL3/SDL.h>
 #include <optional>
 
@@ -14,6 +15,14 @@ struct Panel {
     int pinned{-1}, pickX{}, pickY{};
     bool pickPending{}, playerOpen{true};
     bool ramOpen{}, manualScan{}, busy{};
+    bool textOpen{}, textEditing{}, textValueEdit{}, textSharedEdit{}, textPreview{}, textDirty{};
+    TextLab textLab;
+    std::string textInput;
+    bool text_key(SDL_Keycode, Bus&);
+    void text_input(const char*);
+    void draw_text(SDL_Renderer*, const Bus&, const Coverage&);
+    void draw_text_selection(SDL_Renderer*) const;
+    void close_text();
     Discovery report;
     Actor tracked;
     unsigned actorIndex{};
@@ -38,7 +47,7 @@ struct Panel {
     std::string input;
     bool editing{};
     bool key(SDL_Keycode key, const Cpu&, Bus&, Coverage&);
-    void click(int x, int y, const Cpu&, const Coverage&, const Bus&);
+    void click(int x, int y, const Cpu&, const Coverage&, const Bus&, bool extend = false);
     void draw(SDL_Renderer*, SDL_Texture*, const Cpu&, const Bus&, const Coverage&, bool paused);
     // A ROM change clears transient selections, not panel preferences.
     void reset_for_rom(bool keep_breakpoint);

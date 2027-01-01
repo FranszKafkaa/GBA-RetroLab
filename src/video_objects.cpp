@@ -12,7 +12,7 @@ constexpr int sizes[3][4][2] = {{{8, 8}, {16, 16}, {32, 32}, {64, 64}},
                                 {{8, 16}, {8, 32}, {16, 32}, {32, 64}}};
 }
 
-int Video::object_index(int display, int c, bool indexed_8_bit, int w, int u, int v) const {
+int Video::object_index(int display, int c, bool indexed_8_bit, int w, int u, int v, PixelSource* source) const {
     int tile = c & 1023;
     if (indexed_8_bit && !(display & 64))
         tile &= ~1;
@@ -21,7 +21,42 @@ int Video::object_index(int display, int c, bool indexed_8_bit, int w, int u, in
     if ((display & 7) >= 3 && tile < 512)
         return 0;
     int offset = tile * 32 + ((v & 7) * 8 + (u & 7)) / (indexed_8_bit ? 1 : 2);
-    return palette_index(vram_[0x10000 + (offset & 32767)], u, indexed_8_bit, c >> 12);
+    int index = palette_index(vram_[0x10000 + (offset & 32767)], u, indexed_8_bit, c >> 12);
+    if (source) {
+        source->kind = PixelKind::object;
+        source->graphic = vram_base + 0x10000 + tile * 32;
+        source->pixel = vram_base + 0x10000 + (offset & 32767);
+        source->entry = c;
+        source->palette = 256 + index;
+        source->layer = 4;
+        source->bpp = indexed_8_bit ? 8 : 4;
+        source->u = u & 7;
+        source->v = v & 7;
+    }
+    return index;
+}
+Video::PixelSource Video::object_candidate(unsigned id, int x, int y) const {
+    if (id >= 128 || !(reg(0) & 0x1000))
+        return {};
+    int a = read_halfword(oam_, 8 * id), p = read_halfword(oam_, 8 * id + 2);
+    int c = read_halfword(oam_, 8 * id + 4);
+    if ((a & 0x300) || (a & 4096) || (a >> 14) == 3 || ((a >> 10) & 3) >= 2)
+        return {};
+    auto [w, h] = sizes[a >> 14][p >> 14];
+    int dx = (x - (p & 511)) & 511, dy = (y - (a & 255)) & 255;
+    if (dx >= w || dy >= h)
+        return {};
+    PixelSource source{};
+    int u = p & 4096 ? w - 1 - dx : dx;
+    int v = p & 8192 ? h - 1 - dy : dy;
+    object_index(reg(0), c, a & 8192, w, u, v, &source);
+    if (source.valid()) {
+        source.reference = oam_base + 8 * id + 4;
+        source.screen_x = x - (dx & 7);
+        source.screen_y = y - (dy & 7);
+        source.flags = ((p >> 12) & 3) | 4;
+    }
+    return source;
 }
 // Inspect source tiles before affine transformation, clipping and blending.
 int Video::sprite_color(const Sprite& s, int x, int y) const {
@@ -111,7 +146,16 @@ void Video::objects(int y, uint16_t display, std::array<Pixel, full>& row,
                 if (position & 8192)
                     tile_y = h - 1 - tile_y;
             }
-            int index = object_index(display, style, indexed_8_bit, w, tile_x, tile_y);
+            PixelSource source{};
+            int index = object_index(display, style, indexed_8_bit, w, tile_x, tile_y,
+                                     capture_sources_ ? &source : nullptr);
+            if (capture_sources_) {
+                source.reference = oam_base + i + 4;
+                source.screen_x = x - margin - (dx & 7);
+                source.screen_y = y - (dy & 7);
+                source.flags = ((position >> 12) & 3) |
+                               (!affine && !(attributes & 4096) ? 4 : 0);
+            }
             if (!index)
                 continue;
             if (object_mode == 2) {
@@ -121,7 +165,7 @@ void Video::objects(int y, uint16_t display, std::array<Pixel, full>& row,
             int priority = (style >> 10) & 3;
             if (priority < row[x].priority)
                 row[x] = {read_halfword(palette_, 512 + 2 * index) & 32767, 4, priority,
-                          object_mode == 1};
+                          object_mode == 1, source};
         }
     }
 }

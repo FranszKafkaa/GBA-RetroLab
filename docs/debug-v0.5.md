@@ -23,7 +23,8 @@ Cada miniatura representa uma entrada OAM com pixels não transparentes e área 
 | E, N, Espaço | Avançar uma instrução, avançar um quadro, pausar ou continuar |
 | R | Reiniciar a ROM em pausa e limpar a cobertura, mantendo o breakpoint |
 | G, endereço hexadecimal, Enter | Inspecionar o endereço, sem alterar o PC. Escape cancela |
-| T, C | Alternar a interpretação ARM/THUMB ou voltar ao PC |
+| Shift+T, C | Alternar a interpretação ARM/THUMB ou voltar ao PC |
+| T | Abrir Text Lab (0.6.7) |
 | Clique na instrução ou B | Definir ou remover um breakpoint. B usa a primeira linha |
 | Delete | Remover o breakpoint |
 | H | Suspender ou retomar o registro, preservando os dados anteriores |

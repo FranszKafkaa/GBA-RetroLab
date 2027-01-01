@@ -69,6 +69,14 @@ void Bus::patch_ram(uint32_t address, uint8_t width, uint32_t value) {
     for (size_t i = 0; i < bytes.size(); ++i)
         bytes[i] = uint8_t(value >> (8 * i));
 }
+void Bus::patch_video_halfword(uint32_t address, uint16_t value) {
+    if ((address & 1) || !((address >= vram_base && address < vram_base + 0x18000) ||
+                            (address >= oam_base && address < oam_base + 1024)))
+        throw std::runtime_error("Expected aligned physical VRAM/OAM address");
+    auto bytes = writable(address, 2);
+    bytes[0] = uint8_t(value);
+    bytes[1] = uint8_t(value >> 8);
+}
 // Debugger and discovery reads do not advance clocks or consume EEPROM bits.
 uint32_t Bus::peek(uint32_t address, uint8_t width) const {
     if (vectors_.empty() && address >= 24 && address < 48) {

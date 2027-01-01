@@ -19,6 +19,14 @@ class Coverage final : public TraceSink {
     };
     explicit Coverage(unsigned size);
     void on_access(const AccessEvent&) override;
+    struct WriteEvidence {
+        uint32_t pc{}, source{};
+        uint64_t cycle{};
+        uint16_t value{};
+        int channel{-1};
+        bool valid{};
+    };
+    WriteEvidence video_write(uint32_t address) const;
     unsigned size() const {
         return bytes_.size();
     }
@@ -47,17 +55,15 @@ class Coverage final : public TraceSink {
     std::array<Block, cells> blocks_{};
     unsigned stride_, seen_{};
     bool truncated_{};
-    AccessEvent pending_{};
+    AccessEvent pending_{}, last_dma_read_{};
+    std::vector<WriteEvidence> video_writes_;
     std::vector<Association> rows_;
     using Key = std::tuple<unsigned, unsigned, unsigned, unsigned, int, unsigned>;
     std::map<Key, unsigned> index_;
     unsigned cursor_ = limit, next_{};
 
   public:
-    void pause() {
-        pending_ = {};
-        cursor_ = limit;
-    }
+    void pause();
     void record(const AccessEvent&, uint32_t destination);
 };
 struct PlayerTarget {

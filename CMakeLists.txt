@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(RetroLab VERSION 0.6.6 LANGUAGES CXX)
+project(RetroLab VERSION 0.6.7 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -24,9 +24,11 @@ if(MSVC)
 else()
   target_compile_options(retrolab_core PRIVATE -Wall -Wextra -Wpedantic)
 endif()
-# Read-only analysis of machine state and experiments in detached snapshots.
+# Observation, detached experiments and explicit reversible debugger edits.
 add_library(retrolab_debug
   src/debug.cpp
+  src/text_lab.cpp
+  src/text_isolation.cpp
   src/ram_search.cpp
   src/discovery.cpp
   src/discovery_session.cpp
@@ -45,6 +47,9 @@ if(BUILD_TESTING)
   add_executable(debug_tests tests/debug_tests.cpp)
   target_link_libraries(debug_tests PRIVATE retrolab_debug)
   add_test(NAME coverage COMMAND debug_tests)
+  add_executable(text_lab_tests tests/text_lab_tests.cpp)
+  target_link_libraries(text_lab_tests PRIVATE retrolab_debug)
+  add_test(NAME text_lab COMMAND text_lab_tests)
   add_executable(discovery_tests tests/discovery_tests.cpp)
   target_link_libraries(discovery_tests PRIVATE retrolab_debug)
   add_test(NAME discovery COMMAND discovery_tests)
@@ -73,6 +78,7 @@ if(RETROLAB_STUDIO)
       src/studio.cpp
       src/studio_audio.cpp
       src/panel.cpp
+      src/panel_text.cpp
       src/panel_ram.cpp
       src/panel_coverage.cpp
     )

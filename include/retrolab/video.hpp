@@ -2,6 +2,7 @@
 #include <array>
 #include <cstdint>
 #include <span>
+#include <memory>
 #include <vector>
 
 namespace retro {
@@ -18,6 +19,21 @@ class Video {
     const Frame& frame() const {
         return front_;
     }
+    enum class PixelKind : uint8_t { none, background, affine, object, bitmap };
+    struct PixelSource {
+        uint32_t reference{}, graphic{}, pixel{};
+        uint16_t entry{}, palette{};
+        int16_t screen_x{}, screen_y{};
+        PixelKind kind{};
+        uint8_t layer{}, bpp{}, u{}, v{}, flags{};
+        bool valid() const { return kind != PixelKind::none; }
+        bool rectifiable() const { return flags & 4; }
+        bool operator==(const PixelSource&) const = default;
+    };
+    PixelSource source_at(int x, int y) const;
+    bool has_source_frame() const { return bool(source_front_); }
+    PixelSource candidate_at(const PixelSource& anchor, int x, int y) const;
+    Frame preview_frame() const; // isolated render of current registers/VRAM
     // Copy a centered row from one completed frame, even when paused.
     void copy_row(int y, Aspect aspect, std::span<uint16_t> out) const;
     struct Sprite {
@@ -37,6 +53,11 @@ class Video {
     Wings sides_{}, next_sides_{};
     bool advance2_{};
     uint64_t frames_{};
+    using SourceFrame = std::array<PixelSource, width * height>;
+    std::shared_ptr<SourceFrame> source_front_, source_back_;
+    bool capture_sources_{};
+    void set_pixel_capture(bool enabled);
+    void finish_source_frame();
     std::array<uint8_t, 1024> palette_{}, oam_{};
     std::vector<uint8_t> vram_ = std::vector<uint8_t>(0x18000);
     std::array<uint16_t, 44> regs_{};
@@ -48,12 +69,14 @@ class Video {
     std::span<uint8_t> memory(uint32_t address);
     std::span<const uint8_t> memory(uint32_t address) const;
     void draw(int y, uint16_t display);
-    int background(int bg, int x, int y, int mode) const;
+    int background(int bg, int x, int y, int mode, PixelSource* source = nullptr) const;
     struct Pixel {
         int color = -1, layer = 5, priority = 4;
         bool semi = false;
+        PixelSource source{};
     };
-    int object_index(int display, int style, bool wide, int w, int u, int v) const;
+    PixelSource object_candidate(unsigned id, int x, int y) const;
+    int object_index(int display, int style, bool wide, int w, int u, int v, PixelSource* source = nullptr) const;
     void objects(int y, uint16_t display, std::array<Pixel, full>& row,
                  std::array<bool, full>& window) const;
     int effect(Pixel top, Pixel below) const;

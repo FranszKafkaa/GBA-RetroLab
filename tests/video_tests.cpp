@@ -272,6 +272,84 @@ void widescreen() {
     v.copy_row(0, Aspect::wide10, row);
     CHECK(row[7] == 31); // affine BG reaches a source pixel beyond the left edge
 }
+void pixel_provenance() {
+    Scene s;
+    s.b.set_pixel_capture(true);
+    s.pal(1, 31);
+    s.io(8, 0x0100);
+    s.v(2048, 1);
+    s.v(32, 0x1111);
+    s.show(0x100);
+    auto bg = s.b.video().source_at(0, 0);
+    CHECK(bg.kind == Video::PixelKind::background);
+    CHECK(bg.reference == vram_base + 2048 && bg.graphic == vram_base + 32);
+    CHECK(bg.pixel == vram_base + 32 && bg.bpp == 4 && bg.palette == 1);
+    CHECK(bg.rectifiable() && bg.screen_x == 0 && bg.screen_y == 0);
+    s.hide();
+    s.pal(257, 992);
+    s.v(0x10000, 0x1111);
+    s.sprite(0, 0, 0, 0);
+    s.show(0x1100);
+    auto obj = s.b.video().source_at(0, 0);
+    CHECK(obj.kind == Video::PixelKind::object && obj.reference == oam_base + 4);
+    CHECK(obj.graphic == vram_base + 0x10000 && obj.palette == 257);
+    CHECK(s.pixel() == 992);
+    s.identity();
+    s.v(0, 0x7c00);
+    s.show(0x403);
+    auto bitmap = s.b.video().source_at(0, 0);
+    CHECK(bitmap.kind == Video::PixelKind::bitmap && bitmap.bpp == 16);
+    CHECK(bitmap.pixel == vram_base && bitmap.reference == vram_base);
+    s.v(0xa000, 0x0101);
+    s.show(0x414);
+    bitmap = s.b.video().source_at(1, 0);
+    CHECK(bitmap.kind == Video::PixelKind::bitmap && bitmap.bpp == 8);
+    CHECK(bitmap.pixel == vram_base + 0xa001 && bitmap.palette == 1);
+    auto copy = s.b;
+    copy.set_pixel_capture(false);
+    copy.advance(280896);
+    CHECK(!copy.video().source_at(1, 0).valid());
+    CHECK(s.b.video().source_at(1, 0) == bitmap);
+    CHECK(!s.b.video().source_at(-1, 0).valid());
+    // Affine BG fetches an 8-bit map entry at the actual transformed location.
+    Scene affine;
+    affine.b.set_pixel_capture(true);
+    affine.identity();
+    affine.io(12, 0x0200);
+    affine.pal(3, 31);
+    affine.v(4096, 1);
+    affine.v(64, 3);
+    affine.show(0x402);
+    auto transformed = affine.b.video().source_at(0, 0);
+    CHECK(transformed.kind == Video::PixelKind::affine);
+    CHECK(transformed.reference == vram_base + 4096 && transformed.graphic == vram_base + 64);
+    CHECK(transformed.bpp == 8 && !transformed.rectifiable());
+    Scene flipped;
+    flipped.b.set_pixel_capture(true);
+    flipped.io(8, 0x0100);
+    flipped.pal(1, 31);
+    flipped.v(2048, 0x0401);
+    flipped.v(34, 0x1000);
+    flipped.show(0x100);
+    auto mirror = flipped.b.video().source_at(0, 0);
+    CHECK(mirror.valid() && mirror.u == 7 && mirror.pixel == vram_base + 35);
+    CHECK(mirror.flags & 1);
+    Scene wide;
+    wide.b.set_pixel_capture(true);
+    wide.io(8,0x180); wide.pal(3,31);
+    wide.v(2048,1); wide.v(64,0x0303); wide.show(0x100);
+    auto indexed = wide.b.video().source_at(1,0);
+    CHECK(indexed.kind == Video::PixelKind::background && indexed.bpp == 8);
+    CHECK(indexed.pixel == vram_base+65 && indexed.palette == 3);
+    wide.hide(); wide.pal(257,31); wide.v(0x10000,0x0101);
+    wide.sprite(0,0x2000,0,1); wide.show(0x1000);
+    auto obj8=wide.b.video().source_at(0,0);
+    CHECK(obj8.kind == Video::PixelKind::object && obj8.bpp == 8);
+    CHECK(obj8.graphic == vram_base+0x10000 && obj8.palette == 257);
+    wide.identity(); wide.v(0xa000,0x1234); wide.show(0x415);
+    auto mode5=wide.b.video().source_at(0,0);
+    CHECK(mode5.kind == Video::PixelKind::bitmap && mode5.bpp == 16 && mode5.pixel == vram_base+0xa000);
+}
 void homebrew() {
     auto rom = video_demo();
     Bus b(rom);
@@ -294,9 +372,10 @@ int main() {
         effects();
         scanlines();
         homebrew();
+        pixel_provenance();
         widescreen();
         sprite_inspection();
-        std::cout << "9 video groups passed\n";
+        std::cout << "10 video groups passed\n";
     } catch (const std::exception& e) {
         std::cerr << e.what() << '\n';
         return 1;

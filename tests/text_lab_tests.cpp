@@ -1,0 +1,118 @@
+#include "retrolab/text_lab.hpp"
+#include <iostream>
+
+using namespace retro;
+#define CHECK(x) do { if (!(x)) throw std::runtime_error("Failed: " #x); } while (false)
+void setup(Bus& bus) {
+    auto write = [&](unsigned a, unsigned v) { bus.write(a, 2, v, rom_base, 0); };
+    bus.set_pixel_capture(true);
+    write(io_base + 8, 0x100);
+    write(palette_base + 2, 0x7fff);
+    write(vram_base + 2048, 1);
+    write(vram_base + 2050, 2);
+    for (unsigned i = 0; i < 32; i += 2) {
+        write(vram_base + 32 + i, 0x1111);
+        write(vram_base + 64 + i, 0x1111);
+    }
+    write(io_base, 0x100);
+    bus.advance(280896 - bus.cycles() % 280896);
+    bus.advance(197120);
+}
+int main() {
+    Bus bus({0,0,0,0});
+    Coverage coverage(bus.rom_size());
+    bus.set_trace(&coverage);
+    setup(bus);
+    TextLab lab;
+    auto cycle = bus.cycles();
+    CHECK(lab.select(bus, 1, 1));
+    CHECK(lab.focus.graphic == vram_base + 32);
+    auto write = coverage.video_write(lab.focus.graphic);
+    CHECK(write.valid && write.pc == rom_base && write.value == 0x1111);
+    CHECK(lab.resize(bus, 2) && lab.cells.size() == 2);
+    CHECK(lab.prepare_text(bus, "AB"));
+    CHECK(!lab.pending.empty() && bus.peek(vram_base + 32,2) == 0x1111);
+    CHECK(lab.apply(bus));
+    CHECK(bus.peek(vram_base + 32,2) != 0x1111);
+    CHECK(bus.cycles() == cycle);
+    CHECK(lab.revert(bus) && bus.peek(vram_base + 32,2) == 0x1111);
+    CHECK(lab.prepare_value(bus, 3) && lab.apply(bus));
+    CHECK(bus.peek(vram_base + 2048,2) == 3);
+    CHECK(lab.revert(bus) && bus.peek(vram_base + 2048,2) == 1);
+    CHECK(!lab.prepare_text(bus, "ABC"));
+    CHECK(lab.prepare_text(bus, "AB"));
+    bus.patch_video_halfword(vram_base + 32, 0x2222);
+    CHECK(!lab.apply(bus)); // stale preview cannot overwrite the game
+    CHECK(bus.peek(vram_base + 32,2) == 0x2222);
+    CHECK(bus.peek(vram_base + 64,2) == 0x1111);
+    // A direct DMA copy from RAM is evidence; arbitrary CPU reads are not.
+    bus.write(ewram_base,2,0x5678,rom_base,0);
+    bus.write(io_base+0xd4,4,ewram_base,rom_base,0);
+    bus.write(io_base+0xd8,4,vram_base+160,rom_base,0);
+    bus.write(io_base+0xdc,4,0x80000001,rom_base,0);
+    bus.service_dma(rom_base,0);
+    auto dma = coverage.video_write(vram_base+160);
+    CHECK(dma.valid && dma.channel == 3 && dma.source == ewram_base && dma.value == 0x5678);
+    // Conflicting edits to a shared glyph must never partially apply.
+    Bus alias({0,0,0,0}); setup(alias);
+    alias.write(vram_base+2050,2,1,0,0);
+    alias.write(vram_base+2052,2,1,0,0);
+    alias.advance(280896);
+    TextLab shared;
+    CHECK(shared.select(alias,1,1) && shared.resize(alias,2));
+    CHECK(!shared.prepare_text(alias,"AB") && shared.pending.empty());
+    CHECK(shared.prepare_isolated_text(alias,"AB") && shared.apply(alias));
+    CHECK(alias.peek(vram_base+2048,2)!=1 && alias.peek(vram_base+2050,2)!=1);
+    CHECK(alias.peek(vram_base+2048,2)!=alias.peek(vram_base+2050,2));
+    CHECK(alias.peek(vram_base+2052,2)==1 && alias.peek(vram_base+32,2)==0x1111);
+    CHECK(shared.revert(alias) && alias.peek(vram_base+2048,2)==1);
+    CHECK(shared.prepare_text(alias,"AA") && shared.shared_uses >= 1);
+    CHECK(shared.apply(alias));
+    alias.patch_video_halfword(vram_base+32,0x3333);
+    CHECK(!shared.revert(alias) && alias.peek(vram_base+32,2)==0x3333);
+    // Transparent cells in a regular BG still have actual map references.
+    Bus blank({0,0,0,0}); setup(blank);
+    blank.write(vram_base+2050,2,3,0,0);
+    blank.advance(280896);
+    TextLab line;
+    CHECK(line.select(blank,1,1) && line.resize(blank,2));
+    CHECK(line.cells[1].graphic == vram_base+96);
+    CHECK(line.prepare_text(blank,"AB") && line.apply(blank));
+    CHECK(blank.peek(vram_base+96,2)!=0);
+    // Bitmap text insertion targets the real framebuffer pixels, not an overlay.
+    Bus bmp({0,0,0,0}); bmp.set_pixel_capture(true);
+    bmp.write(io_base+0x20,2,256,0,0);
+    bmp.write(io_base+0x26,2,256,0,0);
+    bmp.write(io_base,2,0x403,0,0);
+    bmp.write(vram_base+2,2,0x7fff,0,0); // clicked foreground
+    bmp.advance(280896 - bmp.cycles()%280896);
+    bmp.advance(197120);
+    TextLab bitmap;
+    CHECK(bitmap.select(bmp,1,0) && bitmap.resize(bmp,2));
+    CHECK(bitmap.prepare_text(bmp,"HI") && bitmap.apply(bmp));
+    CHECK(bmp.peek(vram_base+2,2) == 0x7fff);
+    CHECK(bmp.peek(vram_base+2*(240*3+3),2) == 0x7fff);
+    CHECK(bitmap.revert(bmp) && bmp.peek(vram_base+2*(240*3+3),2) == 0);
+    // Text composed of OBJ tiles, common for menu and HUD text.
+    Bus obj({0,0,0,0}); obj.set_pixel_capture(true);
+    for(unsigned i=0;i<128;++i) obj.write(oam_base+8*i,2,512,0,0);
+    obj.write(oam_base,2,0x4000,0,0); // horizontal
+    obj.write(oam_base+2,2,0x4000,0,0); // 32x8
+    obj.write(oam_base+4,2,0,0,0);
+    obj.write(palette_base+2*257,2,0x7fff,0,0);
+    for(unsigned i=0;i<128;i+=2) obj.write(vram_base+0x10000+i,2,0x1111,0,0);
+    obj.write(io_base,2,0x1040,0,0); // OBJ 1D mapping
+    obj.advance(280896 - obj.cycles()%280896); obj.advance(197120);
+    TextLab sprite;
+    CHECK(sprite.select(obj,1,1) && sprite.resize(obj,4));
+    CHECK(sprite.focus.kind == Video::PixelKind::object);
+    CHECK(sprite.prepare_text(obj,"EVA") && sprite.apply(obj));
+    CHECK(obj.peek(vram_base+0x10000,2)!=0x1111);
+    CHECK(sprite.revert(obj));
+    CHECK(sprite.prepare_isolated_text(obj,"EVA") && sprite.apply(obj));
+    CHECK(obj.peek(oam_base+4,2)!=0 && obj.peek(vram_base+0x10000,2)==0x1111);
+    CHECK(sprite.revert(obj) && obj.peek(oam_base+4,2)==0);
+    obj.advance(280896);
+    CHECK(!sprite.prepare_text(obj,"NO")); // must select the current frame
+    std::cout << "text lab tests passed\n";
+}

@@ -69,6 +69,7 @@ struct Trial {
         bus.set_trace(sink);
         bus.set_direct_sound_capture(false);
         bus.set_pcm_capture(false);
+        bus.set_pixel_capture(false);
         cpu.state = state;
     }
     void run(unsigned keys, int frames) {

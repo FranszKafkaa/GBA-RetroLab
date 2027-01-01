@@ -113,6 +113,7 @@ void studio(std::string path, const char* vectors, bool smoke, bool inspect, boo
     require(texture);
     require(SDL_SetTextureScaleMode(texture, SDL_SCALEMODE_NEAREST));
     auto machine = std::make_unique<Machine>(path, vectors);
+    machine->bus.set_pixel_capture(smoke);
     StudioAudio audio(!smoke && !inspect);
     bool muted = false;
     Panel panel;
@@ -137,6 +138,8 @@ void studio(std::string path, const char* vectors, bool smoke, bool inspect, boo
             SDL_SetWindowSize(window, Panel::width + panel.extra, Panel::height);
         } else {
             panel.editing = false;
+            panel.close_text();
+            SDL_StopTextInput(window);
             SDL_SetWindowMinimumSize(window, width, 160);
             SDL_SetWindowSize(window, window_width(), window_height());
         }
@@ -171,11 +174,45 @@ void studio(std::string path, const char* vectors, bool smoke, bool inspect, boo
                 e.button.button == SDL_BUTTON_LEFT) {
                 require(SDL_ConvertEventToRenderCoordinates(renderer, &e));
                 panel.click(int(e.button.x), int(e.button.y), machine->cpu, machine->coverage,
-                            machine->bus);
+                            machine->bus, SDL_GetModState() & SDL_KMOD_SHIFT);
                 paused = true;
+            }
+            if (e.type == SDL_EVENT_TEXT_INPUT && panel.textEditing) {
+                panel.text_input(e.text.text);
+                continue;
             }
             if (e.type != SDL_EVENT_KEY_DOWN || e.key.repeat)
                 continue;
+            if (panel.textEditing || (panel.textOpen && !panel.textLab.pending.empty())) {
+                bool editing = panel.textEditing;
+                panel.text_key(e.key.key, machine->bus);
+                if (editing && !panel.textEditing)
+                    SDL_StopTextInput(window);
+                continue;
+            }
+            if (e.key.key == SDLK_T && !(e.key.mod & SDL_KMOD_SHIFT) && !panel.editing) {
+                if (!panel.visible)
+                    toggle();
+                if (panel.textOpen)
+                    panel.close_text();
+                else {
+                    panel.textOpen = true;
+                    panel.textLab.focus = {};
+                    panel.textLab.cells.clear();
+                    panel.textLab.length = 1;
+                    panel.textLab.status = "Click a visible pixel to inspect its source.";
+                    if (!machine->bus.video().has_source_frame())
+                        step = true; // capture one complete frame, then pause
+                    paused = true;
+                }
+                continue;
+            }
+            if (panel.textOpen && panel.text_key(e.key.key, machine->bus)) {
+                paused = true;
+                if (panel.textEditing)
+                    SDL_StartTextInput(window);
+                continue;
+            }
             if (e.key.key == SDLK_W) {
                 aspect = Aspect((unsigned(aspect) + 1) % 3);
                 width = Video::columns(aspect);
@@ -183,6 +220,8 @@ void studio(std::string path, const char* vectors, bool smoke, bool inspect, boo
                 update_window_layout();
                 continue;
             }
+            if (e.key.key == studio_keys::player_ram && panel.textOpen)
+                panel.close_text();
             if (e.key.key == studio_keys::player_ram && !panel.visible) {
                 toggle();
                 panel.ramOpen = panel.playerOpen = true;
@@ -259,6 +298,8 @@ void studio(std::string path, const char* vectors, bool smoke, bool inspect, boo
                 next = path;
             if (!next.empty()) {
                 machine = std::make_unique<Machine>(next, vectors);
+                machine->bus.set_pixel_capture(smoke || panel.textOpen);
+                SDL_StopTextInput(window);
                 audio.reset(machine->bus);
                 initialize_discovery_cache();
                 panel.reset_for_rom(restart);
@@ -269,6 +310,8 @@ void studio(std::string path, const char* vectors, bool smoke, bool inspect, boo
                 status.clear();
                 pixels.fill(0);
             }
+            // Pay the per-pixel provenance cost only while Text Lab is open.
+            machine->bus.set_pixel_capture(smoke || panel.textOpen);
             audio.update(machine->bus, !paused && !muted && speed == 2 && !step && !instruction);
             if (!paused || step || instruction) {
                 machine->bus.set_keys(read_gba_buttons());
@@ -282,7 +325,25 @@ void studio(std::string path, const char* vectors, bool smoke, bool inspect, boo
                     if (!panel.visible)
                         toggle();
                 }
+                panel.textPreview = false;
+                panel.textDirty = false;
                 copy_rgb_frame(*machine, pixels, aspect);
+            } else if (panel.textDirty) {
+                copy_rgb_frame(*machine, pixels, aspect);
+                if (panel.textOpen && panel.textPreview) {
+                    // Clone only for preview; the actual Bus is patched only by explicit confirmation.
+                    auto scratch = std::make_unique<Bus>(machine->bus);
+                    scratch->set_trace(nullptr);
+                    scratch->set_pixel_capture(false);
+                    for (auto p : panel.textLab.pending)
+                        scratch->patch_video_halfword(p.address, p.after);
+                    auto frame = scratch->video().preview_frame();
+                    for (int y = 0; y < Video::height; ++y)
+                        for (int x = 0; x < Video::width; ++x)
+                            pixels[y * width + (width - Video::width) / 2 + x] =
+                                rgb888(frame[y * Video::width + x]);
+                }
+                panel.textDirty = false;
             }
         } catch (const std::exception& err) {
             if (smoke)
@@ -294,7 +355,7 @@ void studio(std::string path, const char* vectors, bool smoke, bool inspect, boo
         // must never leave queued sound from a previous emulated state.
         audio.update(machine->bus, !paused && !muted && speed == 2);
         audio.submit(machine->bus);
-        bool refresh = paused && panel.visible && panel.ramOpen && !panel.manualScan;
+        bool refresh = paused && panel.visible && !panel.textOpen && panel.ramOpen && !panel.manualScan;
         machine->detector.update(machine->bus, machine->cpu.state,
                                  !inspect && !smoke && (!paused || refresh), refresh);
         panel.busy = machine->detector.running();
@@ -312,7 +373,7 @@ void studio(std::string path, const char* vectors, bool smoke, bool inspect, boo
         if (audio.underruns())
             title += " (underruns: " + std::to_string(audio.underruns()) + ")";
         title += "   |   " + (status.empty()
-                                  ? "I Debug   O Open   Space Pause   N Step   +/- Speed   K PNG"
+                                  ? "T Text   I Debug   O Open   Space Pause   N Step   +/- Speed   K PNG"
                                   : status);
         SDL_SetWindowTitle(window, title.c_str());
         int w, h;
@@ -366,8 +427,17 @@ void studio(std::string path, const char* vectors, bool smoke, bool inspect, boo
         }
         if (smoke) {
             static unsigned iteration = 0;
-            static uint64_t beforeInstruction = 0;
+            static uint64_t beforeInstruction = 0, beforeTextCycles = 0;
+            static uint32_t textAddress = 0;
+            static uint16_t oldTextValue = 0, newTextValue = 0;
             ++iteration;
+            auto key_event = [](SDL_Keycode code, SDL_Keymod mod = SDL_KMOD_NONE) {
+                SDL_Event key{};
+                key.type = SDL_EVENT_KEY_DOWN;
+                key.key.key = code;
+                key.key.mod = mod;
+                require(SDL_PushEvent(&key));
+            };
             if (iteration == 2 &&
                 (!paused || !panel.visible || !panel.ramOpen || machine->bus.video().frames() != 1))
                 throw std::runtime_error("Pause failed");
@@ -402,6 +472,67 @@ void studio(std::string path, const char* vectors, bool smoke, bool inspect, boo
                     !status.starts_with("retrolab-") || !std::filesystem::exists(status))
                     throw std::runtime_error("Mac-friendly shortcuts failed");
                 std::filesystem::remove(status); // only the PNG created by this smoke run
+                key_event(SDLK_T);
+                continue;
+            }
+            if (iteration == 8) {
+                if (!paused || !panel.visible || !panel.textOpen)
+                    throw std::runtime_error("T did not open the Text Lab");
+                SDL_Event click{};
+                click.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+                click.button.button = SDL_BUTTON_LEFT;
+                click.button.x = 64;
+                click.button.y = 88;
+                require(SDL_PushEvent(&click));
+                continue;
+            }
+            if (iteration == 9) {
+                auto source = panel.textLab.focus;
+                if (!source.valid() || source.kind != Video::PixelKind::bitmap || source.bpp != 16)
+                    throw std::runtime_error("Text Lab did not identify the bitmap pixel");
+                textAddress = source.pixel;
+                oldTextValue = machine->bus.peek(textAddress, 2);
+                newTextValue = oldTextValue == 0x7c00 ? 0x001f : 0x7c00;
+                beforeTextCycles = machine->bus.cycles();
+                key_event(SDLK_V);
+                SDL_Event input{};
+                input.type = SDL_EVENT_TEXT_INPUT;
+                input.text.text = newTextValue == 0x7c00 ? "7C00" : "001F";
+                require(SDL_PushEvent(&input));
+                key_event(SDLK_RETURN);
+                continue;
+            }
+            if (iteration == 10) {
+                if (panel.textLab.pending.empty() || !panel.textPreview ||
+                    machine->bus.peek(textAddress, 2) != oldTextValue ||
+                    machine->bus.cycles() != beforeTextCycles)
+                    throw std::runtime_error("Text Lab preview modified the actual machine");
+                key_event(SDLK_RETURN);
+                continue;
+            }
+            if (iteration == 11) {
+                if (!panel.textLab.pending.empty() || machine->bus.peek(textAddress, 2) != newTextValue ||
+                    machine->bus.cycles() != beforeTextCycles)
+                    throw std::runtime_error("Text Lab did not apply the preview");
+                key_event(SDLK_U);
+                continue;
+            }
+            if (iteration == 12) {
+                if (machine->bus.peek(textAddress, 2) != oldTextValue ||
+                    machine->bus.cycles() != beforeTextCycles)
+                    throw std::runtime_error("Text Lab undo failed");
+                key_event(SDLK_T, SDL_KMOD_SHIFT);
+                continue;
+            }
+            if (iteration == 13) {
+                if (!panel.textOpen || !panel.manual)
+                    throw std::runtime_error("Shift+T did not preserve ARM/Thumb selection");
+                key_event(SDLK_T);
+                continue;
+            }
+            if (iteration == 14) {
+                if (panel.textOpen)
+                    throw std::runtime_error("T did not close Text Lab");
                 break;
             }
             SDL_Event key{};

@@ -37,6 +37,7 @@ class Bus {
     unsigned rom_size() const {
         return rom_->size();
     }
+    void set_pixel_capture(bool enabled) { video_.set_pixel_capture(enabled); }
     const Video& video() const {
         return video_;
     }
@@ -91,6 +92,7 @@ class Bus {
     void write(uint32_t address, uint8_t width, uint32_t value, uint32_t pc, uint64_t instruction);
     // Debugger experiments can change RAM without advancing emulated time.
     void patch_ram(uint32_t address, uint8_t width, uint32_t value);
+    void patch_video_halfword(uint32_t address, uint16_t value);
     [[nodiscard]] uint32_t peek(uint32_t address, uint8_t width) const;
 
   private:

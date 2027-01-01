@@ -173,7 +173,7 @@ Referências: [AGB Programming Manual, Direct Sound](https://mutantstargoat.com/
 | 0.6.4 (alpha) | PWM/DAC variável e reamostragem | Quatro modos e bias/clipping, teste de transição e captura determinística |
 | 0.6.5 (alpha) | Filtro de saída e A/B | DC, passband, rejeição de altas frequências, estéreo e reset testados |
 | 0.6.6 (alpha) | Filtro adaptativo de saída | Taxas independentes/cascata, passband e rejeição de imagens |
-| 0.6.7 (próximo) | Audio Explorer e WAV | Inspecionar A/B e mix, forma de onda, duração/taxa conhecidas, reproduzir/pausar/loop e exportar captura local; validar cabeçalho WAV e número de amostras |
+| 0.6.8 (próximo) | Audio Explorer e WAV | Inspecionar A/B e mix, forma de onda, duração/taxa conhecidas, reproduzir/pausar/loop e exportar captura local; validar cabeçalho WAV e número de amostras |
 | 0.6.x | PSG e recursos | Implementar e testar canais de pulso, onda e ruído conforme documentação técnica; mostrar origem de amostra apenas quando houver evidência. A proveniência causal completa fica para 0.7 |
 
 ## Arquitetura proposta
@@ -192,7 +192,7 @@ Experimentos de Player Discovery nunca devem alimentar a fila de reprodução do
 Studio, gravar arquivos nem duplicar eventos do estado real. Captura, inspeção e
 exportação são operações explícitas; ferramentas de leitura não modificam o jogo.
 
-## Próximo passo: Audio Explorer 0.6.7 e PSG
+## Próximo passo: Audio Explorer 0.6.8 e PSG
 
 Expor a janela de eventos e o PCM no Studio para inspeção e captura local:
 formas de onda, canais A/B, mix, duração, taxa de amostragem e exportação WAV.

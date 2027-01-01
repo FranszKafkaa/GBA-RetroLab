@@ -76,6 +76,7 @@ void AutoDiscovery::update(const Bus& bus, const CpuState& state, bool enabled, 
     copy->set_trace(nullptr);
     copy->set_direct_sound_capture(false);
     copy->set_pcm_capture(false);
+    copy->set_pixel_capture(false);
     job_ =
         std::async(std::launch::async, [snapshot = std::move(copy), state, keys, prior = cache_] {
             return discover(*snapshot, state, keys, prior);

@@ -37,8 +37,45 @@ void Video::set_reg(unsigned off, uint16_t value) {
         origin_[((off - 0x28) / 16) * 2 + ((off >> 2) & 1)] = int32_t(bits << 4) >> 4;
     }
 }
+void Video::set_pixel_capture(bool enabled) {
+    if (capture_sources_ == enabled)
+        return;
+    capture_sources_ = enabled;
+    source_front_.reset();
+    source_back_.reset();
+}
+Video::PixelSource Video::source_at(int x, int y) const {
+    if (!source_front_ || x < 0 || x >= width || y < 0 || y >= height)
+        return {};
+    return (*source_front_)[y * width + x];
+}
+void Video::finish_source_frame() {
+    if (capture_sources_)
+        source_front_.swap(source_back_);
+}
+Video::PixelSource Video::candidate_at(const PixelSource& anchor, int x, int y) const {
+    if (x < 0 || x >= width || y < 0 || y >= height)
+        return {};
+    if (anchor.kind == PixelKind::object && anchor.reference >= oam_base + 4)
+        return object_candidate((anchor.reference - oam_base - 4) / 8, x, y);
+    unsigned mode = reg(0) & 7;
+    PixelSource source{};
+    if (anchor.kind == PixelKind::background && anchor.layer < 4 &&
+        (mode == 0 || (mode == 1 && anchor.layer < 2)) &&
+        (reg(0) & (0x100u << anchor.layer)))
+        background(anchor.layer, x, y, mode, &source);
+    return source;
+}
+Video::Frame Video::preview_frame() const {
+    Video copy = *this;
+    copy.set_pixel_capture(false);
+    for (int y = 0; y < height; ++y)
+        copy.draw(y, reg(0));
+    return copy.back_;
+}
 // Text backgrounds use map entries; affine/bitmap modes transform coordinates first.
-int Video::background(int bg, int x, int y, int mode) const {
+int Video::background(int bg, int x, int y, int mode, PixelSource* source) const {
+    int screen_x = x, screen_y = y;
     int control = reg(8 + 2 * bg), size = control >> 14;
     int screen_base = ((control >> 8) & 31) * 2048, character_base = ((control >> 2) & 3) * 16384;
     bool mosaic = control & 64;
@@ -51,9 +88,10 @@ int Video::background(int bg, int x, int y, int mode) const {
         x = (x + reg(0x10 + bg * 4)) & ((size & 1) ? 511 : 255);
         y = (y + reg(0x12 + bg * 4)) & ((size & 2) ? 511 : 255);
         int block = (x >> 8) + (y >> 8) * (1 + (size & 1));
-        int map_entry = read_halfword(
-            vram_,
-            (screen_base + block * 2048 + ((y >> 3) & 31) * 64 + ((x >> 3) & 31) * 2) & 65535);
+        int map_offset = (screen_base + block * 2048 + ((y >> 3) & 31) * 64 +
+                          ((x >> 3) & 31) * 2) & 65535;
+        int map_entry = read_halfword(vram_, map_offset);
+        int origin_x = screen_x - (x & 7), origin_y = screen_y - (y & 7);
         if (map_entry & 1024)
             x ^= 7;
         if (map_entry & 2048)
@@ -62,6 +100,22 @@ int Video::background(int bg, int x, int y, int mode) const {
         int offset = character_base + (map_entry & 1023) * (indexed_8_bit ? 64 : 32) +
                      ((y & 7) * 8 + (x & 7)) / (indexed_8_bit ? 1 : 2);
         color_index = palette_index(vram_[offset & 65535], x, indexed_8_bit, map_entry >> 12);
+        if (source) {
+            source->kind = PixelKind::background;
+            source->reference = vram_base + map_offset;
+            source->graphic = vram_base + ((character_base + (map_entry & 1023) *
+                              (indexed_8_bit ? 64 : 32)) & 65535);
+            source->pixel = vram_base + (offset & 65535);
+            source->entry = map_entry;
+            source->palette = color_index;
+            source->screen_x = origin_x;
+            source->screen_y = origin_y;
+            source->layer = bg;
+            source->bpp = indexed_8_bit ? 8 : 4;
+            source->u = x & 7;
+            source->v = y & 7;
+            source->flags = ((map_entry >> 10) & 3) | (mosaic ? 0 : 4);
+        }
     } else {
         int base = 0x20 + (bg - 2) * 16;
         int row = mosaic ? y - snap_to_mosaic(y, (reg(0x4c) >> 4) & 15) : 0;
@@ -76,17 +130,42 @@ int Video::background(int bg, int x, int y, int mode) const {
                 return -1;
             int page = mode != 3 && (reg(0) & 16) ? 0xa000 : 0;
             int pos = v * w + u;
+            unsigned offset = page + pos * (mode == 4 ? 1 : 2);
+            if (source) {
+                source->kind = PixelKind::bitmap;
+                source->reference = source->graphic = source->pixel = vram_base + offset;
+                source->bpp = mode == 4 ? 8 : 16;
+                source->layer = bg;
+                source->screen_x = screen_x;
+                source->screen_y = screen_y;
+                source->palette = mode == 4 ? vram_[offset] : 0;
+            }
             if (mode != 4)
-                return read_halfword(vram_, page + 2 * pos) & 32767;
-            color_index = vram_[page + pos];
+                return read_halfword(vram_, offset) & 32767;
+            color_index = vram_[offset];
         } else {
             int side = 128 << size;
             if (!(control & 8192) && (u < 0 || v < 0 || u >= side || v >= side))
                 return -1;
             u &= side - 1;
             v &= side - 1;
-            int tile = vram_[(screen_base + (v / 8) * (side / 8) + u / 8) & 65535];
-            color_index = vram_[(character_base + tile * 64 + (v & 7) * 8 + (u & 7)) & 65535];
+            int map_offset = (screen_base + (v / 8) * (side / 8) + u / 8) & 65535;
+            int tile = vram_[map_offset];
+            int tile_offset = (character_base + tile * 64) & 65535;
+            int offset = (tile_offset + (v & 7) * 8 + (u & 7)) & 65535;
+            color_index = vram_[offset];
+            if (source) {
+                source->kind = PixelKind::affine;
+                source->reference = vram_base + map_offset;
+                source->graphic = vram_base + tile_offset;
+                source->pixel = vram_base + offset;
+                source->entry = tile;
+                source->palette = color_index;
+                source->layer = bg;
+                source->bpp = 8;
+                source->u = u & 7;
+                source->v = v & 7;
+            }
         }
     }
     return color_index ? read_halfword(palette_, 2 * color_index) & 32767 : -1;
@@ -129,9 +208,15 @@ void Video::draw(int y, uint16_t display) {
     int mode = display & 7;
     auto dest = back_.begin() + y * width;
     auto side = next_sides_.begin() + 2 * y * margin;
+    if (capture_sources_ && (!source_back_ || source_back_.use_count() != 1))
+        source_back_ = source_back_ ? std::make_shared<SourceFrame>(*source_back_)
+                                   : std::make_shared<SourceFrame>();
+    auto* source_row = capture_sources_ ? source_back_->data() + y * width : nullptr;
     if ((display & 128) || mode > 5) {
         std::fill_n(dest, width, 0x7fff);
         std::fill_n(side, 2 * margin, 0x7fff);
+        if (source_row)
+            std::fill_n(source_row, width, PixelSource{});
     } else {
         std::array<Pixel, full> obj{};
         std::array<bool, full> window{};
@@ -162,6 +247,7 @@ void Video::draw(int y, uint16_t display) {
             if (outside && world)
                 mask &= ~8; // BG3 holds the HUD.
             Pixel top{read_halfword(palette_, 0) & 32767, 5, 4}, below;
+            PixelSource transparent_bitmap{};
             if ((mask & 16) && obj[col].color >= 0) {
                 below = top;
                 top = obj[col];
@@ -169,9 +255,15 @@ void Video::draw(int y, uint16_t display) {
             for (int bg = 0; bg < 4; ++bg) {
                 if (!(mask & layers[mode] & (display >> 8) & (1 << bg)))
                     continue;
-                Pixel pixel{background(bg, x, y, mode), bg, reg(8 + bg * 2) & 3};
-                if (pixel.color < 0)
+                Pixel pixel{};
+                pixel.color = background(bg, x, y, mode, source_row && !outside ? &pixel.source : nullptr);
+                pixel.layer = bg;
+                pixel.priority = reg(8 + bg * 2) & 3;
+                if (pixel.color < 0) {
+                    if (pixel.source.kind == PixelKind::bitmap)
+                        transparent_bitmap = pixel.source;
                     continue;
+                }
                 if (pixel.priority < top.priority) {
                     below = top;
                     top = pixel;
@@ -183,8 +275,12 @@ void Video::draw(int y, uint16_t display) {
                 side[col] = value;
             else if (x >= width)
                 side[col - width] = value;
-            else
+            else {
                 dest[x] = value;
+                if (source_row)
+                    source_row[x] = top.source.valid() ? top.source :
+                        (top.layer == 5 ? transparent_bitmap : PixelSource{});
+            }
         }
     }
     // The map changes scroll and layer enables mid-frame. Mask the complete

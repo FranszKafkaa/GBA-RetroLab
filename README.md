@@ -6,7 +6,7 @@
 
 **Explore o Game Boy Advance por dentro. Um emulador escrito do zero para quem quer entender jogos, não apenas executá-los.**
 
-`C++23` · `SDL3` · `ARM7TDMI` · `v0.6.6-alpha`
+`C++23` · `SDL3` · `ARM7TDMI` · `v0.6.7-alpha`
 
 [O que é](#o-que-é-o-retrolab) · [Recursos](#recursos) · [Começar](#começar) · [Arquitetura](#arquitetura) · [Roadmap](#roadmap)
 
@@ -75,6 +75,18 @@ O mecanismo não depende de uma tabela fixa de endereços por ROM. Mesmo assim, 
 - **PPU:** modos 0–5, tiles, sprites, paletas, scroll, transformações afins, janelas, mosaico e efeitos de cor.
 - **Trace:** eventos com PC, endereço, largura, valor, ciclo e identificação do canal DMA, quando aplicável.
 
+### Text Lab: texto e memória de vídeo
+
+Pressione **T**, clique num pixel visível e veja endereço do mapa/OAM,
+tile ou framebuffer, formato, última escrita observada e origem DMA
+quando conhecida. Selecione células com Shift+clique ou [ / ], digite
+texto com Enter e confirme o preview com Enter novamente. A edição
+isolada reponta gráficos para VRAM temporariamente não referenciada;
+U desfaz se o jogo não tiver sobrescrito os dados. Não depende de tabelas
+por jogo, não decodifica automaticamente strings nem modifica a ROM.
+
+[Guia do Text Lab](docs/text-lab-v0.6.7.md)
+
 ## Começar
 
 ### Requisitos
@@ -125,6 +137,8 @@ Também é possível abrir um arquivo com **O** ou arrastá-lo para a janela.
 | Tecla | Ação |
 | --- | --- |
 | **I** | Abrir ou fechar o debugger |
+| **T** | Abrir Text Lab: inspecionar e editar gráficos de texto |
+| **Shift+T** | Alternar interpretação ARM/THUMB no debugger |
 | **D** | Abrir Player RAM e alternar o inspetor de posições/cobertura |
 | **E** | Avançar uma instrução |
 | **N** | Avançar um quadro |
@@ -193,7 +207,7 @@ Se você quer compreender ou contribuir com o código, comece pelo **[guia de le
 
 ## Validação
 
-O RetroLab usa programas sintéticos originais, casos de CPU, barramento, periféricos, pixel rendering, debugger e descoberta automática. A validação local da v0.6.6 em 31/12/2026 no macOS aprovou os 12 testes do CTest com Studio. A suíte headless inclui o mixer e a temporização Direct Sound. O workflow de CI executa a suíte headless sem SDL, ROM comercial ou BIOS.
+O RetroLab usa programas sintéticos originais, casos de CPU, barramento, periféricos, pixel rendering, debugger e descoberta automática. A validação local da v0.6.7 no macOS aprovou os 13 testes do CTest com Studio. A suíte headless inclui o mixer e a temporização Direct Sound. O workflow de CI executa a suíte headless sem SDL, ROM comercial ou BIOS.
 
 O detector é testado com coordenadas independentes, coordenadas acopladas, escritas condicionais a direções e formatos de ponto fixo alternativos. Existe ainda um replay opcional usando uma ROM local fornecida pelo usuário, sem uma tabela prévia de endereços.
 
@@ -221,8 +235,9 @@ persistente em arquivos entre sessões ainda está no roadmap.
 | v0.6.3 | Reprodução SDL3 e mute | Alpha |
 | v0.6.4 | DAC e PWM conforme SOUNDBIAS, reamostragem | Alpha |
 | v0.6.5 | Filtro de saída e comparação A/B | Alpha |
-| v0.6.6 | Filtro adaptativo anti-imagens | Alpha atual |
-| v0.6.7–0.6.x | Audio Explorer, captura WAV e canais PSG | [Próximas etapas](docs/audio-v0.6.md) |
+| v0.6.6 | Filtro adaptativo anti-imagens | Alpha |
+| v0.6.7 | Text Lab: proveniência visual e edição em memória | Alpha atual |
+| v0.6.8–0.6.x | Audio Explorer, captura WAV e canais PSG | [Próximas etapas](docs/audio-v0.6.md) |
 | v0.7 | Proveniência: rastrear ROM → RAM → VRAM → pixel | Planejado |
 | v0.8 | RetroTrace temporal: snapshots e replay determinístico | Planejado |
 | v0.9 | RetroMod: criar, testar e compartilhar mods para GBA (sprites, paletas, dados e patches de ROM) | Planejado |

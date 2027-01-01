@@ -10,6 +10,9 @@ using namespace panel_paint;
 
 void Panel::reset_for_rom(bool keep_breakpoint) {
     report = {};
+    textLab = {};
+    textEditing = textValueEdit = textSharedEdit = textPreview = textDirty = false;
+    textInput.clear();
     tracked = {};
     manualScan = false;
     actorIndex = 0;
@@ -170,7 +173,25 @@ bool Panel::key(SDL_Keycode key, const Cpu& cpu, Bus& bus, Coverage& coverage) {
     }
     return true;
 }
-void Panel::click(int x, int y, const Cpu& cpu, const Coverage& coverage, const Bus& bus) {
+void Panel::click(int x, int y, const Cpu& cpu, const Coverage& coverage, const Bus& bus, bool extend) {
+    if (textOpen) {
+        if (textEditing)
+            return;
+        if (x >= 24 && x < 504 + extra && y >= 48 && y < 368) {
+            int sx = (x - 24) / 2 - extra / 4, sy = (y - 48) / 2;
+            int origin_x = textLab.focus.kind == Video::PixelKind::bitmap ? (textLab.x / 8) * 8 : textLab.focus.screen_x;
+            int origin_y = textLab.focus.kind == Video::PixelKind::bitmap ? (textLab.y / 8) * 8 : textLab.focus.screen_y;
+            if (textLab.focus.valid() && extend &&
+                (textLab.focus.rectifiable() || textLab.focus.kind == Video::PixelKind::bitmap) &&
+                sy >= origin_y && sy < origin_y + 8 && sx >= origin_x)
+                textLab.resize(bus, unsigned((sx - origin_x) / 8 + 1));
+            else
+                textLab.select(bus, sx, sy);
+            textPreview = false;
+            textDirty = true;
+        }
+        return;
+    }
     if (x >= 24 && x < 504 + extra && y >= 48 && y < 368) {
         pickX = (x - 24) / 2 - extra / 4;
         pickY = (y - 48) / 2;
@@ -263,7 +284,7 @@ void Panel::draw(SDL_Renderer* r, SDL_Texture* texture, const Cpu& cpu, const Bu
     const auto& state = cpu.state;
     box(r, 0, 0, width + extra, height, 0x0c1421);
     box(r, 24, 18, 8, 14, teal);
-    text(44, 21, ink, "RETROLAB   /   DEBUGGER");
+    text(44, 21, ink, textOpen ? "RETROLAB   /   TEXT LAB" : "RETROLAB   /   DEBUGGER");
     text(289, 21, paused ? amber : teal, paused ? "PAUSED" : "RUNNING");
     text(384, 21, muted, "FRAME " + num(bus.video().frames()));
     text(552, 21, muted, "CYCLE " + num(bus.cycles()));
@@ -273,22 +294,32 @@ void Panel::draw(SDL_Renderer* r, SDL_Texture* texture, const Cpu& cpu, const Bu
     SDL_FRect frameSource{0, 0, float(240 + extra / 2), 160};
     SDL_RenderTexture(r, texture, &frameSource, &screen);
     draw_processor(r, cpu, bus, cov);
-    auto currentSprites = bus.video().sprites();
-    update_player_target(bus, currentSprites);
-    if (playerOpen)
-        draw_player(r, texture, bus);
-    SDL_Rect right{extra, 0, width, height};
-    SDL_SetRenderViewport(r, &right);
-    if (ramOpen)
-        draw_ram(r, bus);
-    else
-        draw_coverage(r, bus, cov, currentSprites);
+    if (textOpen) {
+        draw_text_selection(r);
+        SDL_Rect right{extra, 0, width, height};
+        SDL_SetRenderViewport(r, &right);
+        draw_text(r, bus, cov);
+    } else {
+        auto currentSprites = bus.video().sprites();
+        update_player_target(bus, currentSprites);
+        if (playerOpen)
+            draw_player(r, texture, bus);
+        SDL_Rect right{extra, 0, width, height};
+        SDL_SetRenderViewport(r, &right);
+        if (ramOpen)
+            draw_ram(r, bus);
+        else
+            draw_coverage(r, bus, cov, currentSprites);
+    }
     SDL_SetRenderViewport(r, nullptr);
-    text(24, 718, ink,
-         "D PLAYER RAM   L PANEL   I DISPLAY   W SIZE   SPACE RUN   E STEP   N FRAME   G ADDRESS   "
-         "C FOLLOW PC   T ARM/THUMB");
-    text(24, 742, muted,
-         "B  BREAKPOINT   DEL  CLEAR     R  RESTART     H  TRACE     O  OPEN     K  PNG     M  "
-         "SOURCE   V  FORMAT   J/P  PALETTE");
+    if (textOpen) {
+        text(24, 718, ink, "T TEXT LAB   CLICK PIXEL   SHIFT+CLICK / [ ] SELECT ROW   ENTER TEXT   V HEX   U UNDO");
+        text(24, 742, muted, "N NEXT FRAME   SPACE RUN   SHIFT+T ARM/THUMB   I DEBUGGER   D PLAYER RAM   K PNG");
+    } else {
+        text(24, 718, ink,
+             "D PLAYER RAM   T TEXT LAB   L PANEL   I DISPLAY   W SIZE   SPACE RUN   E STEP   N FRAME   G ADDRESS");
+        text(24, 742, muted,
+             "B BREAKPOINT   DEL CLEAR   R RESTART   H TRACE   O OPEN   K PNG   M SOURCE   V FORMAT   SHIFT+T ARM/THUMB");
+    }
 }
 } // namespace retro
