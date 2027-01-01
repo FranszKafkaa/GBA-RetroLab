@@ -1,4 +1,5 @@
 #include "retrolab/core.hpp"
+#include "internal/mod_cli.hpp"
 #include <charconv>
 #include <fstream>
 #include <iostream>
@@ -75,6 +76,11 @@ int print_rom_header(const char* path) {
 } // namespace
 int main(int argc, char** argv) {
     try {
+        if(argc>=2&&std::string_view(argv[1])=="mod") {
+            if(auto preview=run_mod_command(argc,argv))
+                return run_cpu(std::move(preview->image),preview->steps,false);
+            return 0;
+        }
         if (argc == 2 && std::string_view(argv[1]) == "demo")
             return run_cpu(demo_rom(), 9, true);
         if (argc == 3 && std::string_view(argv[1]) == "inspect") {
@@ -90,7 +96,7 @@ int main(int argc, char** argv) {
             return run_cpu(load_rom_file(argv[2]), steps, false, argc == 7 ? argv[6] : nullptr);
         }
         std::cerr << "Usage: retrolab demo | inspect FILE.gba | run FILE.gba --steps N [--vectors "
-                     "FILE]\n";
+                     "FILE] | mod ...\n";
         return 2;
     } catch (const std::exception& event) {
         std::cerr << "Stopped: " << event.what() << '\n';

@@ -100,3 +100,11 @@ formatador é opcional: compilar não instala ferramentas adicionais.
 - `provenance.hpp/.cpp`: cadeia de transferências por byte; `Coverage` recebe os eventos explícitos; `panel_resource.cpp` liga a origem observada à imagem.
 - `state_hash.cpp`: hash canônico dos campos determinísticos da CPU, barramento, PPU e PSG.
 - `timeline.hpp/.cpp`: histórico limitado, checkpoints desconectados do host, reprodução de inputs e inspeção de escritas; `panel_time.cpp` é a interface de navegação.
+
+
+## RetroMod 0.9.1
+
+- `mod_patch.cpp`: codecs IPS/BPS independentes do emulador; verificações de formato, limites e CRC.
+- `mod_session.cpp`: imagem original imutável, alterações, histórico limitado e exportação.
+- `mod_graphics.cpp`: codificação/decodificação de tiles 4bpp/8bpp e paletas RGB555 em offsets conhecidos.
+- `mod_cli.cpp`: comandos headless, saída exclusiva e preview em memória.

@@ -5,3 +5,7 @@ cmake-build-*/
 *.sav
 *.wav
 .DS_Store
+
+# Local mod exports (share patches deliberately, never by accident).
+*.ips
+*.bps
