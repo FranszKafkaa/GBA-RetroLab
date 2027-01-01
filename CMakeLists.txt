@@ -1,11 +1,12 @@
 cmake_minimum_required(VERSION 3.20)
-project(RetroLab VERSION 0.7.0 LANGUAGES CXX)
+project(RetroLab VERSION 0.8.0 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 # Video, memory timing and CPU execution are independent of the Studio.
 add_library(retrolab_core
   src/core.cpp
+  src/state_hash.cpp
   src/hardware.cpp
   src/audio.cpp
   src/audio_explorer.cpp
@@ -30,6 +31,7 @@ endif()
 add_library(retrolab_debug
   src/debug.cpp
   src/provenance.cpp
+  src/timeline.cpp
   src/text_lab.cpp
   src/text_isolation.cpp
   src/text_origin.cpp
@@ -49,6 +51,11 @@ if(BUILD_TESTING)
   add_executable(bios_tests tests/bios_tests.cpp)
   target_link_libraries(bios_tests PRIVATE retrolab_core)
   add_test(NAME bios COMMAND bios_tests)
+  add_executable(timeline_game EXCLUDE_FROM_ALL tests/timeline_game.cpp)
+  target_link_libraries(timeline_game PRIVATE retrolab_debug)
+  add_executable(timeline_tests tests/timeline_tests.cpp)
+  target_link_libraries(timeline_tests PRIVATE retrolab_debug)
+  add_test(NAME timeline COMMAND timeline_tests)
   add_executable(provenance_tests tests/provenance_tests.cpp)
   target_link_libraries(provenance_tests PRIVATE retrolab_debug)
   add_test(NAME provenance COMMAND provenance_tests)
@@ -97,6 +104,7 @@ if(RETROLAB_STUDIO)
       src/panel.cpp
       src/panel_audio.cpp
       src/panel_resource.cpp
+      src/panel_time.cpp
       src/panel_text.cpp
       src/panel_origin.cpp
       src/panel_ram.cpp

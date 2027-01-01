@@ -42,6 +42,7 @@ class Video {
     };
     std::vector<Sprite> sprites() const;
     int sprite_color(const Sprite&, int x, int y) const;
+    uint64_t state_hash() const;
     uint64_t frames() const {
         return frames_;
     }

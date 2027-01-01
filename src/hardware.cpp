@@ -97,24 +97,16 @@ void Bus::tick_timers(unsigned clocks) {
         timer.count = total;
     }
 
-    if (!direct_sound_capture_ && !pcm_capture_) {
-        // The held sample, occupancy and pending DMA request are identical
-        // when nobody needs the individual intermediate events.
-        for (unsigned i = 0; i < sound.size(); ++i)
-            if (sound[i].count)
-                clock_fifo(i, sound[i].count, cycles_ + sound[i].first);
-        return;
-    }
     // Merge FIFO overflows and the native PWM sampling grid in chronological order.
     // At a tie, both timer events precede the output frame (new held sample).
     const uint64_t end_cycle = cycles_ + clocks;
     while (sound[0].count || sound[1].count ||
-           (pcm_capture_ && next_pwm_cycle_ <= end_cycle)) {
+           next_pwm_cycle_ <= end_cycle) {
         const bool have_sound = sound[0].count || sound[1].count;
         unsigned i = !sound[0].count || (sound[1].count && sound[1].first < sound[0].first);
         auto& next = sound[i];
         const uint64_t sound_cycle = cycles_ + next.first;
-        if (pcm_capture_ && next_pwm_cycle_ <= end_cycle &&
+        if (next_pwm_cycle_ <= end_cycle &&
             (!have_sound || next_pwm_cycle_ < sound_cycle)) {
             clock_pwm(next_pwm_cycle_);
             next_pwm_cycle_ += pwm_period();

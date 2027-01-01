@@ -6,7 +6,7 @@
 
 **Explore o Game Boy Advance por dentro. Um emulador escrito do zero para quem quer entender jogos, não apenas executá-los.**
 
-`C++23` · `SDL3` · `ARM7TDMI` · `v0.7.0-alpha`
+`C++23` · `SDL3` · `ARM7TDMI` · `v0.8.0-alpha`
 
 [O que é](#o-que-é-o-retrolab) · [Recursos](#recursos) · [Começar](#começar) · [Arquitetura](#arquitetura) · [Roadmap](#roadmap)
 
@@ -35,6 +35,7 @@ Imagine poder pausar um jogo, seguir as instruções ARM/THUMB que ele executa, 
 | **Resource Explorer** | Inspecionar o mapa de cobertura de ROM, bytes, transferências DMA e prévias gráficas. | Disponível, parcial |
 | **Automatic Player Discovery** | Detectar candidatos a coordenadas X/Y e rastrear os PCs que leem e escrevem na RAM. | Experimental |
 | **Direct Sound / FIFO** | Eventos PCM de 8 bits, ciclos, timers, nível da FIFO e requisições DMA. | Experimental |
+| **Time Travel** | Shift+B: histórico de até 601 frames, checkpoints, replay com hash de estado, rewind/forward, ramificação e inspeção de escritas. | Alpha (0.8) |
 | **Resource Lab** | Shift+R: clique em um pixel e navegue por dados, mapa/OAM, paleta e cadeias de DMA, LZ77 e cópias verificadas até a ROM. | Alpha (0.7) |
 | **Audio Explorer** | Shift+A abre captura estéreo de até 4 segundos, waveform, eventos FIFO e status PSG, reprodução/loop e exportação WAV local. | Experimental (0.6.14) |
 | **Áudio Direct Sound + PSG** | Seis canais, mixer estéreo com DAC/PWM variável, filtros de saída, reprodução SDL3 a 1x e mute com Y. | Experimental (0.6.14) |
@@ -77,6 +78,20 @@ O mecanismo não depende de uma tabela fixa de endereços por ROM. Mesmo assim, 
 - **PPU:** modos 0–5, tiles, sprites, paletas, scroll, transformações afins, janelas, mosaico e efeitos de cor.
 - **Trace:** eventos com PC, endereço, largura, valor, ciclo e identificação do canal DMA, quando aplicável.
 
+### RetroTrace: navegação temporal
+
+O Studio mantém um histórico de aproximadamente 10 segundos de execução.
+**Shift+B** abre o Time Travel Debugger. Clique na linha do tempo ou use
+**[ / ]** para voltar/avançar um frame, **, / .** para saltar 30,
+**Home / End** para ir aos extremos. O estado é reconstruído a partir
+de checkpoints e verificado por hashes de CPU e hardware a cada frame.
+Espaço ou **N** a partir do passado cria um novo ramo, sem alterar a ROM
+ou arquivos de save. **G** define um endereço, **V** alterna a largura e
+**M** reexecuta o frame anterior, mostrando valor antes/depois, PC e DMA
+da última mudança observada.
+
+[Guia do Time Travel](docs/timeline-v0.8.md)
+
 ### Text Lab: texto e memória de vídeo
 
 Pressione **T** e clique numa palavra. O modo padrão **Original String**
@@ -109,8 +124,8 @@ brew install cmake sdl3
 ### Compilar e executar
 
 ```sh
-git clone https://github.com/FranszKafkaa/GBA-RetroLab.git
-cd GBA-RetroLab
+git clone https://github.com/FranszKafkaa/RetroLab.git
+cd RetroLab
 
 cmake -S . -B build/cmake -DCMAKE_BUILD_TYPE=Release
 cmake --build build/cmake -j4
@@ -125,7 +140,7 @@ O último comando abre a demo Sunset; não é necessário fornecer uma ROM para 
 ./build/cmake/retrolab_studio --audio-test
 ```
 
-Abra sua ROM normalmente para ouvir o áudio Direct Sound emulado. O Studio reproduz áudio em velocidade 1x e limpa a fila ao pausar, trocar de ROM ou entrar no debugger. Pressione **F** para comparar `filter` (filtro de reconstrução, padrão), `raw` (PCM bruto) e `clean` (anti-imagens adaptativo experimental).
+Abra sua ROM normalmente para ouvir o áudio Direct Sound e PSG emulado. O Studio reproduz áudio em velocidade 1x e limpa a fila ao pausar, trocar de ROM ou entrar no debugger. Pressione **F** para comparar `filter` (filtro de reconstrução, padrão), `raw` (PCM bruto) e `clean` (anti-imagens adaptativo experimental).
 
 Para executar uma ROM fornecida por você ou exportar uma imagem:
 
@@ -143,6 +158,9 @@ Também é possível abrir um arquivo com **O** ou arrastá-lo para a janela.
 | --- | --- |
 | **I** | Abrir ou fechar o debugger |
 | **T** | Abrir Text Lab: inspecionar e editar gráficos de texto |
+| **Shift+A** | Audio Explorer: captura, waveform, reprodução e WAV |
+| **Shift+R** | Resource Lab: pixel, mapa, paleta e origem |
+| **Shift+B** | Time Travel Debugger: rewind e replay verificado |
 | **Shift+T** | Alternar interpretação ARM/THUMB no debugger |
 | **D** | Abrir Player RAM e alternar o inspetor de posições/cobertura |
 | **E** | Avançar uma instrução |
@@ -212,7 +230,7 @@ Se você quer compreender ou contribuir com o código, comece pelo **[guia de le
 
 ## Validação
 
-O RetroLab usa programas sintéticos originais, casos de CPU, barramento, periféricos, pixel rendering, debugger e descoberta automática. A validação local da v0.7.0 no macOS aprovou os 18 testes do CTest com Studio. A suíte headless inclui o mixer, a temporização Direct Sound e os quatro PSG. O workflow de CI executa a suíte headless sem SDL, ROM comercial ou BIOS.
+O RetroLab usa programas sintéticos originais, casos de CPU, barramento, periféricos, pixel rendering, debugger e descoberta automática. A validação local da v0.8.0 no macOS aprovou os 19 testes do CTest com Studio. A suíte headless inclui o mixer, a temporização Direct Sound e os quatro PSG. O workflow de CI executa a suíte headless sem SDL, ROM comercial ou BIOS.
 
 O detector é testado com coordenadas independentes, coordenadas acopladas, escritas condicionais a direções e formatos de ponto fixo alternativos. Existe ainda um replay opcional usando uma ROM local fornecida pelo usuário, sem uma tabela prévia de endereços.
 
@@ -249,8 +267,8 @@ persistente em arquivos entre sessões ainda está no roadmap.
 | v0.6.12 | Contexto de palavras e evidência de texto pré-renderizado LZ77 | Alpha |
 | v0.6.13 | PSG: dois pulsos, canal wave, ruído e mixer estéreo | Entregue |
 | v0.6.14 | Audio Explorer: captura, waveform, FIFO, PSG, reprodução e WAV | [Entregue](docs/audio-v0.6.md#0614--audio-explorer) |
-| v0.7 | Proveniência: rastrear ROM → RAM → VRAM → pixel | [Alpha atual](docs/provenance-v0.7.md) |
-| v0.8 | RetroTrace temporal: snapshots e replay determinístico | Planejado |
+| v0.7 | Proveniência: rastrear ROM → RAM → VRAM → pixel | [Entregue](docs/provenance-v0.7.md) |
+| v0.8 | RetroTrace temporal: snapshots, replay determinístico e alterações de memória | [Alpha atual](docs/timeline-v0.8.md) |
 | v0.9 | RetroMod: criar, testar e compartilhar mods para GBA (sprites, paletas, dados e patches de ROM) | Planejado |
 | Futuro | RetroRecompiler para blocos ARM/THUMB e RetroNetplay experimental | Planejado |
 | Futuro | [RetroLab PS1](docs/roadmap.md#future-platform-playstation): core PlayStation independente com paridade das ferramentas do GBA | Planejado |
@@ -262,7 +280,7 @@ A prioridade é aprender, preservar a arquitetura e aumentar a precisão com tes
 - Boot completo, precisão temporal de hardware e compatibilidade com jogos comerciais ainda não estão garantidos.
 - A BIOS não é distribuída. Algumas rotinas têm implementação aproximada; `--vectors` permite usar uma imagem local.
 - EEPROM e SRAM atualmente usam memória temporária; reiniciar ou fechar o Studio pode descartar o progresso.
-- Reprodução dos seis canais (Direct Sound A/B e quatro PSG) é experimental; precisão PSG completa, exportação WAV, saves persistentes, rastreamento causal completo, criação de mods, recompilação e netplay ainda não estão implementados.
+- Reprodução dos seis canais (Direct Sound A/B e quatro PSG) é experimental; precisão PSG completa, saves persistentes, rastreamento causal completo, criação de mods, recompilação e netplay ainda não estão implementados.
 
 O repositório contém o código, a documentação, demos originais e testes; nenhuma ROM comercial, BIOS ou arquivo de save é distribuído.
 

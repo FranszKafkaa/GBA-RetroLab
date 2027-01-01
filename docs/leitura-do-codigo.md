@@ -92,3 +92,11 @@ tendo as limitações descritas no [guia do depurador](debug-v0.5.md).
 
 O código C++ usa quatro espaços e a configuração em `.clang-format`. Rodar o
 formatador é opcional: compilar não instala ferramentas adicionais.
+
+
+## Ferramentas 0.6–0.8
+
+- `audio_explorer.hpp/.cpp`: captura local, metadados FIFO e WAV; `panel_audio.cpp` e `studio_audio.cpp` cuidam da interface e da saída.
+- `provenance.hpp/.cpp`: cadeia de transferências por byte; `Coverage` recebe os eventos explícitos; `panel_resource.cpp` liga a origem observada à imagem.
+- `state_hash.cpp`: hash canônico dos campos determinísticos da CPU, barramento, PPU e PSG.
+- `timeline.hpp/.cpp`: histórico limitado, checkpoints desconectados do host, reprodução de inputs e inspeção de escritas; `panel_time.cpp` é a interface de navegação.

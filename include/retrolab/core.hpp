@@ -79,6 +79,7 @@ class Bus {
         return !vectors_.empty();
     }
     void map_vectors(std::vector<uint8_t> image);
+    uint64_t state_hash() const;
     uint64_t cycles() const {
         return cycles_;
     }
@@ -135,6 +136,7 @@ class Bus {
 
   private:
     std::shared_ptr<const std::vector<uint8_t>> rom_;
+    uint64_t rom_hash_{};
     std::vector<uint8_t> ewram_, iwram_, sram_;
     TraceSink* trace_;
     struct Eeprom {
@@ -270,6 +272,7 @@ struct CpuState {
     uint16_t bios_wait_mask{};
     bool bios_wait_irq_disabled{};
     bool operator==(const CpuState&) const = default;
+    uint64_t state_hash() const;
 };
 struct StepResult {
     uint32_t address, raw;

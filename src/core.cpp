@@ -1,4 +1,5 @@
 #include "retrolab/core.hpp"
+#include "internal/state_hash.hpp"
 #include <string_view>
 #include <algorithm>
 #include <iomanip>
@@ -30,6 +31,8 @@ std::string hex(uint32_t x) {
 Bus::Bus(std::vector<uint8_t> rom, TraceSink* trace)
     : rom_(std::make_shared<const std::vector<uint8_t>>(std::move(rom))), ewram_(256 * 1024),
       iwram_(32 * 1024), trace_(trace) {
+    rom_hash_=hash_bytes(*rom_);
+    schedule_pwm();
     sound_regs_[(0x88 - 0x60) / 2] = 0x200; // SOUNDBIAS
     if (rom_->size() >= 0xb0)
         video_.advance2_ =
@@ -81,6 +84,7 @@ bool Bus::patch_rom(uint32_t address,std::span<const uint8_t> bytes) {
     auto updated=std::make_shared<std::vector<uint8_t>>(*rom_);
     std::copy(bytes.begin(),bytes.end(),updated->begin()+(address-rom_base));
     rom_=std::move(updated);
+    rom_hash_=hash_bytes(*rom_);
     if(trace_) trace_->on_debug_patch(address,uint32_t(bytes.size()));
     return true;
 }

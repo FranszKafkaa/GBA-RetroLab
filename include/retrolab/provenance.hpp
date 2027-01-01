@@ -4,6 +4,7 @@
 namespace retro {
 // Current per-byte lineage. Each edge is a declared hardware/BIOS
 // transfer, not a coincidental read/write value match.
+uint32_t canonical_resource_address(uint32_t address);
 struct ResourcePath {
     std::array<uint32_t,5> addresses{};
     std::array<ResourceTransferKind,4> kinds{};

@@ -45,6 +45,7 @@ struct Machine {
     Coverage coverage;
     AutoDiscovery detector;
     TextHistory history;
+    Timeline timeline;
     struct OriginUndo {
         std::unique_ptr<Bus> bus;
         CpuState cpu, applied;
@@ -148,6 +149,7 @@ void studio(std::string path, const char* vectors, bool smoke, bool inspect, boo
             SDL_SetWindowSize(window, Panel::width + panel.extra, Panel::height);
         } else {
             panel.editing = false;
+            panel.timeOpen = false;
             panel.resourceOpen = false;
             panel.audioOpen = false;
             audio.stop_preview();
@@ -187,7 +189,8 @@ void studio(std::string path, const char* vectors, bool smoke, bool inspect, boo
                 e.button.button == SDL_BUTTON_LEFT) {
                 require(SDL_ConvertEventToRenderCoordinates(renderer, &e));
                 bool editing_before=panel.textEditing;
-                panel.click(int(e.button.x), int(e.button.y), machine->cpu, machine->coverage,
+                if(panel.timeOpen) panel.click_time(int(e.button.x),int(e.button.y),machine->timeline);
+                else panel.click(int(e.button.x), int(e.button.y), machine->cpu, machine->coverage,
                             machine->bus, SDL_GetModState() & SDL_KMOD_SHIFT);
                 if (!editing_before && panel.textEditing) SDL_StartTextInput(window);
                 if (editing_before && !panel.textEditing) SDL_StopTextInput(window);
@@ -206,6 +209,50 @@ void studio(std::string path, const char* vectors, bool smoke, bool inspect, boo
                     SDL_StopTextInput(window);
                 continue;
             }
+            if(e.key.key==SDLK_B && (e.key.mod&SDL_KMOD_SHIFT) && !panel.editing) {
+                if(!panel.visible) toggle();
+                panel.close_text();panel.resourceOpen=panel.audioOpen=false;audio.stop_preview();
+                panel.timeOpen=!panel.timeOpen;panel.timeEditing=false;panel.timeRequest.reset();paused=true;
+                if(machine->timeline.empty())machine->timeline.sync(machine->bus,machine->cpu.state);
+                continue;
+            }
+            if(panel.timeOpen) {
+                if(panel.timeEditing) {
+                    if(e.key.key==SDLK_ESCAPE)panel.timeEditing=false;
+                    else if(e.key.key==SDLK_BACKSPACE&&!panel.timeInput.empty())panel.timeInput.pop_back();
+                    else if(e.key.key==SDLK_RETURN) {
+                        uint32_t next=0;
+                        auto [end,error]=std::from_chars(panel.timeInput.data(),panel.timeInput.data()+panel.timeInput.size(),next,16);
+                        if(error==std::errc{}&&end==panel.timeInput.data()+panel.timeInput.size()) {
+                            panel.timeAddress=next;panel.timeInspect=true;
+                        } else panel.timeWatchStatus="Invalid hexadecimal address.";
+                        panel.timeEditing=false;
+                    } else if(panel.timeInput.size()<8&&((e.key.key>='0'&&e.key.key<='9')||
+                              (e.key.key>='a'&&e.key.key<='f')))panel.timeInput+=char(e.key.key);
+                    continue;
+                }
+                if(e.key.key==SDLK_G){panel.timeEditing=true;panel.timeInput.clear();paused=true;continue;}
+                if(e.key.key==SDLK_V){panel.timeWidth=panel.timeWidth==4?1:panel.timeWidth*2;panel.timeWatch.reset();continue;}
+                if(e.key.key==SDLK_M){panel.timeInspect=true;paused=true;continue;}
+                const auto& history=machine->timeline;
+                auto frame=history.current();
+                if(e.key.key==SDLK_LEFTBRACKET || e.key.key==SDLK_COMMA) {
+                    auto delta=e.key.key==SDLK_COMMA?30u:1u;
+                    panel.timeRequest=frame-history.first()<delta?history.first():frame-delta;
+                    paused=true;continue;
+                }
+                if(e.key.key==SDLK_RIGHTBRACKET || e.key.key==SDLK_PERIOD) {
+                    panel.timeRequest=std::min(history.last(),frame+(e.key.key==SDLK_PERIOD?30u:1u));
+                    paused=true;continue;
+                }
+                if(e.key.key==SDLK_HOME || e.key.key==SDLK_END) {
+                    panel.timeRequest=e.key.key==SDLK_HOME?history.first():history.last();
+                    paused=true;continue;
+                }
+                if(e.key.key==SDLK_D || e.key.key==SDLK_T ||
+                   (e.key.mod&SDL_KMOD_SHIFT && (e.key.key==SDLK_A || e.key.key==SDLK_R)))
+                    panel.timeOpen=false;
+            }
             if(e.key.key==SDLK_A && (e.key.mod&SDL_KMOD_SHIFT) && !panel.editing) {
                 if(!panel.visible) toggle();
                 panel.close_text();
@@ -220,6 +267,9 @@ void studio(std::string path, const char* vectors, bool smoke, bool inspect, boo
             if(panel.audioOpen) {
                 if(e.key.key==SDLK_P || e.key.key==SDLK_J) {
                     paused=true;
+                    if(e.key.key==SDLK_P && audio.previewing()) {
+                        audio.stop_preview();panel.audioStatus="Preview stopped.";continue;
+                    }
                     audio.update(machine->bus,false);
                     const auto clip=panel.audioClip.samples();
                     panel.audioStatus=audio.preview(clip,e.key.key==SDLK_J)?(e.key.key==SDLK_J?"Looping captured clip.":"Playing captured clip."):"No clip or audio device.";
@@ -311,7 +361,7 @@ void studio(std::string path, const char* vectors, bool smoke, bool inspect, boo
                 toggle();
                 continue;
             }
-            if (panel.visible && !panel.audioOpen && !panel.resourceOpen &&
+            if (panel.visible && !panel.audioOpen && !panel.resourceOpen && !panel.timeOpen &&
                 panel.key(e.key.key, machine->cpu, machine->bus, machine->coverage))
                 continue;
             switch (e.key.key) {
@@ -384,11 +434,37 @@ void studio(std::string path, const char* vectors, bool smoke, bool inspect, boo
                 status.clear();
                 pixels.fill(0);
             }
+            if(panel.timeRequest) {
+                auto requested=*panel.timeRequest;panel.timeRequest.reset();
+                paused=true;instruction=step=false;
+                if(auto restored=machine->timeline.seek(requested)) {
+                    audio.reset(machine->bus);
+                    machine->bus=std::move(*restored->bus);
+                    machine->cpu.state=restored->cpu;
+                    machine->stopped=false;
+                    machine->originUndo.reset();
+                    machine->history.clear();
+                    machine->coverage=Coverage(machine->bus.rom_size());
+                    machine->bus.set_trace(panel.tracking?&machine->coverage:nullptr);
+                    machine->detector=AutoDiscovery{};
+                    initialize_discovery_cache();
+                    panel.reset_for_rom(true);
+                    panel.timeOpen=true;
+                    copy_rgb_frame(*machine,pixels,aspect);
+                    status="Verified frame "+std::to_string(requested);
+                } else status=machine->timeline.status();
+            }
+            if(panel.timeInspect) {
+                panel.timeInspect=false;
+                panel.timeWatch=machine->timeline.inspect(panel.timeAddress,panel.timeWidth,machine->timeline.current());
+                panel.timeWatchStatus=panel.timeWatch?"Previous-frame write replay verified.":"No previous frame, or invalid/unmapped address.";
+            }
             // Source preview works on detached machines. Only explicit
             // Apply replaces the paused machine with the verified replay.
             if (panel.textOpen) {
                 auto reset_debugger=[&] {
                     machine->history.clear();
+                    machine->timeline.clear();
                     machine->stopped=false;
                     machine->coverage=Coverage(machine->bus.rom_size());
                     machine->bus.set_trace(panel.tracking?&machine->coverage:nullptr);
@@ -454,6 +530,7 @@ void studio(std::string path, const char* vectors, bool smoke, bool inspect, boo
             }
             if (!paused || step || instruction) {
                 panel.resourcePixel={};
+                panel.timeWatch.reset();panel.timeWatchStatus.clear();
                 auto keys=uint16_t(read_gba_buttons());
                 machine->originUndo.reset();
                 panel.sourceUndoAvailable=false;
@@ -462,8 +539,11 @@ void studio(std::string path, const char* vectors, bool smoke, bool inspect, boo
                     panel.textDetected.reset();panel.textPickPending=false;panel.textApplied=false;
                     panel.textLab.focus={};panel.textLab.cells.clear();panel.textLab.word_bounds.reset();
                 }
-                if(instruction) machine->history.clear();
-                else if(!smoke && !inspect) machine->history.remember(machine->bus,machine->cpu.state,keys);
+                if(instruction) {machine->history.clear();}
+                else {
+                    machine->timeline.sync(machine->bus,machine->cpu.state);
+                    if(!smoke && !inspect) machine->history.remember(machine->bus,machine->cpu.state,keys);
+                }
                 machine->bus.set_keys(keys);
                 if (instruction) {
                     machine->stopped = false;
@@ -475,7 +555,7 @@ void studio(std::string path, const char* vectors, bool smoke, bool inspect, boo
                     panel.manual = false;
                     if (!panel.visible)
                         toggle();
-                }
+                } else machine->timeline.record(machine->bus,machine->cpu.state,keys);
                 panel.textPreview = false;
                 panel.textDirty = false;
                 copy_rgb_frame(*machine, pixels, aspect);
@@ -485,7 +565,7 @@ void studio(std::string path, const char* vectors, bool smoke, bool inspect, boo
                     copy_rgb_frame(*panel.sourcePreview->preview,pixels,aspect);
                 } else if (panel.textOpen && panel.textPreview) {
                     if(panel.textLab.pending.empty()) {
-                        machine->history.clear();machine->originUndo.reset();
+                        machine->history.clear();machine->timeline.clear();machine->originUndo.reset();
                         panel.sourceUndoAvailable=false;
                     }
                     // Clone only for preview; the actual Bus is patched only by explicit confirmation.
@@ -504,6 +584,7 @@ void studio(std::string path, const char* vectors, bool smoke, bool inspect, boo
             }
         } catch (const std::exception& err) {
             machine->history.clear();
+            machine->timeline.clear();
             if (smoke)
                 throw;
             paused = true;
@@ -530,10 +611,12 @@ void studio(std::string path, const char* vectors, bool smoke, bool inspect, boo
             panel.sourceDecompressions.assign(events.begin(),events.end());
             panel.poll_text_ocr(machine->bus,paused);
         }
-        bool refresh = paused && panel.visible && !panel.textOpen && !panel.audioOpen && !panel.resourceOpen && panel.ramOpen && !panel.manualScan;
+        bool refresh = paused && panel.visible && !panel.textOpen && !panel.audioOpen && !panel.resourceOpen && !panel.timeOpen && panel.ramOpen && !panel.manualScan;
         machine->detector.update(machine->bus, machine->cpu.state,
                                  !inspect && !smoke && (!paused || refresh), refresh);
         panel.busy = machine->detector.running();
+        if(panel.timeOpen) panel.timeLiveMatches=!machine->timeline.empty()&&
+            machine_hash(machine->bus,machine->cpu.state)==machine->timeline.current_hash();
         if (panel.visible)
             panel.report = machine->detector.result;
         restart = instruction = step = false;
@@ -548,7 +631,7 @@ void studio(std::string path, const char* vectors, bool smoke, bool inspect, boo
         if (audio.underruns())
             title += " (underruns: " + std::to_string(audio.underruns()) + ")";
         title += "   |   " + (status.empty()
-                                  ? "T Text   Shift+A Audio   Shift+R Resources   I Debug   O Open   Space Pause   N Step   +/- Speed   K PNG"
+                                  ? "T Text   Shift+A Audio   Shift+R Resources   Shift+B Time   I Debug   O Open   Space Pause   N Step   +/- Speed   K PNG"
                                   : status);
         SDL_SetWindowTitle(window, title.c_str());
         int w, h;
@@ -562,7 +645,7 @@ void studio(std::string path, const char* vectors, bool smoke, bool inspect, boo
         SDL_SetRenderDrawColor(renderer, 13, 15, 22, 255);
         require(SDL_RenderClear(renderer));
         if (panel.visible)
-            panel.draw(renderer, texture, machine->cpu, machine->bus, machine->coverage, paused);
+            panel.draw(renderer, texture, machine->cpu, machine->bus, machine->coverage, machine->timeline, paused);
         else
             require(SDL_RenderTexture(renderer, texture, &src, &rect));
         if (inspect && panel.visible && panel.cell == 2) {
@@ -788,6 +871,36 @@ void studio(std::string path, const char* vectors, bool smoke, bool inspect, boo
                     throw std::runtime_error("Resource Lab pixel lineage missing: frame="+std::to_string(machine->bus.video().frames())+" valid="+std::to_string(panel.resourcePixel.valid())+" address="+hex(panel.resource_address())+" count="+std::to_string(machine->coverage.provenance().at(panel.resource_address()).count)+" coverage="+std::to_string(machine->coverage.observed()));
                 panel.click(560,250,machine->cpu,machine->coverage,machine->bus);
                 if(panel.resourceOpen||panel.cell==0) throw std::runtime_error("Resource Lab ROM link failed");
+                key_event(SDLK_B,SDL_KMOD_SHIFT);key_event(SDLK_N);continue;
+            }
+            if(iteration==25) {
+                if(!panel.timeOpen||machine->timeline.last()!=3) throw std::runtime_error("Time Travel did not record");
+                key_event(SDLK_LEFTBRACKET);continue;
+            }
+            if(iteration==26) {
+                if(machine->bus.video().frames()!=2||machine->timeline.current()!=2||
+                    machine_hash(machine->bus,machine->cpu.state)!=machine->timeline.current_hash())
+                    throw std::runtime_error("Time Travel rewind hash mismatch");
+                key_event(SDLK_RIGHTBRACKET);continue;
+            }
+            if(iteration==27) {
+                if(machine->bus.video().frames()!=3||machine->timeline.current()!=3||
+                    machine_hash(machine->bus,machine->cpu.state)!=machine->timeline.current_hash())
+                    throw std::runtime_error("Time Travel forward hash mismatch");
+                key_event(SDLK_LEFTBRACKET);continue;
+            }
+            if(iteration==28) {
+                key_event(SDLK_N);continue;
+            }
+            if(iteration==29) {
+                if(machine->timeline.current()!=3||machine->timeline.last()!=3) throw std::runtime_error("Time Travel branch failed");
+                key_event(SDLK_G);
+                for(char ch:std::string_view("06000000"))key_event(SDL_Keycode(ch));
+                key_event(SDLK_RETURN);continue;
+            }
+            if(iteration==30) {
+                if(!panel.timeWatch || panel.timeWatch->address!=vram_base || panel.timeWatch->frame!=3)
+                    throw std::runtime_error("Time Travel memory inspector failed");
                 break;
             }
             SDL_Event key{};

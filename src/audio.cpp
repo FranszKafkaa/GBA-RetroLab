@@ -16,11 +16,7 @@ void Bus::clear_direct_sound_events() {
 void Bus::set_pcm_capture(bool enabled) {
     pcm_capture_ = enabled;
     clear_pcm_frames();
-    // Start a fresh capture window on the global PWM grid.
-    previous_pwm_cycle_ = cycles_;
-    pwm_sum_left_ = pwm_sum_right_ = 0;
-    pwm_weight_ = 0;
-    schedule_pwm();
+    // Observation does not reset the hardware mixer or native PWM phase.
 }
 void Bus::schedule_pwm() {
     unsigned period = pwm_period();
@@ -62,9 +58,9 @@ void Bus::clock_pwm(uint64_t cycle) {
     pwm_weight_ += weight;
     if (cycle % PcmFrame::cycles_per_frame != 0)
         return;
-    if (pcm_frames_.size() == PcmFrame::capture_limit)
+    if (pcm_capture_ && pcm_frames_.size() == PcmFrame::capture_limit)
         ++dropped_pcm_frames_;
-    else {
+    else if(pcm_capture_) {
         auto pcm = [&](int sum) {
             return int16_t(std::clamp(sum / int(pwm_weight_), -32768, 32767));
         };

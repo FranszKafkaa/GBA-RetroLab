@@ -10,6 +10,8 @@ using namespace panel_paint;
 
 void Panel::reset_for_rom(bool keep_breakpoint) {
     report = {};
+    timeRequest.reset();
+    timeEditing=timeInspect=false;timeWatch.reset();timeWatchStatus.clear();
     resourcePixel={};
     resourcePart=resourceByte=resourceNode=0;
     audioClip.discontinuity();
@@ -272,12 +274,12 @@ void Panel::draw_processor(SDL_Renderer* r, const Cpu& cpu, const Bus& bus, cons
 }
 
 void Panel::draw(SDL_Renderer* r, SDL_Texture* texture, const Cpu& cpu, const Bus& bus,
-                 const Coverage& cov, bool paused) {
+                 const Coverage& cov, const Timeline& timeline, bool paused) {
     auto text = [&](int x, int y, int c, const std::string& s) { label(r, x, y, c, s); };
     const auto& state = cpu.state;
     box(r, 0, 0, width + extra, height, 0x0c1421);
     box(r, 24, 18, 8, 14, teal);
-    text(44, 21, ink, resourceOpen ? "RETROLAB   /   RESOURCE LAB" : audioOpen ? "RETROLAB   /   AUDIO EXPLORER" : textOpen ? "RETROLAB   /   TEXT LAB" : "RETROLAB   /   DEBUGGER");
+    text(44, 21, ink, timeOpen ? "RETROLAB   /   TIME TRAVEL" : resourceOpen ? "RETROLAB   /   RESOURCE LAB" : audioOpen ? "RETROLAB   /   AUDIO EXPLORER" : textOpen ? "RETROLAB   /   TEXT LAB" : "RETROLAB   /   DEBUGGER");
     text(289, 21, paused ? amber : teal, paused ? "PAUSED" : "RUNNING");
     text(384, 21, muted, "FRAME " + num(bus.video().frames()));
     text(552, 21, muted, "CYCLE " + num(bus.cycles()));
@@ -287,7 +289,11 @@ void Panel::draw(SDL_Renderer* r, SDL_Texture* texture, const Cpu& cpu, const Bu
     SDL_FRect frameSource{0, 0, float(240 + extra / 2), 160};
     SDL_RenderTexture(r, texture, &frameSource, &screen);
     draw_processor(r, cpu, bus, cov);
-    if (resourceOpen) {
+    if(timeOpen) {
+        SDL_Rect right{extra,0,width,height};
+        SDL_SetRenderViewport(r,&right);
+        draw_time(r,timeline);
+    } else if (resourceOpen) {
         if(resourcePixel.valid()) {
             SDL_FRect cursor{float(24+extra/2+2*resourceX),float(48+2*resourceY),3,3};
             color(r,teal);SDL_RenderRect(r,&cursor);
@@ -317,11 +323,14 @@ void Panel::draw(SDL_Renderer* r, SDL_Texture* texture, const Cpu& cpu, const Bu
             draw_coverage(r, bus, cov, currentSprites);
     }
     SDL_SetRenderViewport(r, nullptr);
-    if(resourceOpen) {
+    if(timeOpen) {
+        text(24,718,ink,"SHIFT+B TIME TRAVEL   [ ] FRAME   , . 30 FRAMES   HOME / END   CLICK TIMELINE");
+        text(24,742,muted,"SPACE RUN (BRANCH)   N STEP FRAME   E INSTRUCTION   I CLOSE");
+    } else if(resourceOpen) {
         text(24,718,ink,"SHIFT+R RESOURCE LAB   CLICK PIXEL / DATA / MAP / PALETTE / CHAIN NODE");
         text(24,742,muted,"J OTHER BYTE   CLICK ROM NODE TO OPEN COVERAGE   N FRAME   SPACE RUN   I CLOSE");
     } else if (audioOpen) {
-        text(24, 718, ink, "SHIFT+A AUDIO LAB   SPACE RECORD/PAUSE   P PLAY   J LOOP   V EXPORT WAV   C CLEAR");
+        text(24, 718, ink, "SHIFT+A AUDIO LAB   SPACE RECORD/PAUSE   P PLAY/STOP   J LOOP   V EXPORT WAV   C CLEAR");
         text(24, 742, muted, "Y MUTE GAME   F PLAYBACK FILTER   N STEP FRAME   I CLOSE   K PNG");
     } else if (textOpen) {
         text(24, 718, ink, "T TEXT LAB   CLICK WORD   B VISUAL   C CELLS   G DETAILS   ENTER VERIFY/APPLY   U UNDO");

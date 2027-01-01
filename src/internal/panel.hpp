@@ -1,6 +1,7 @@
 #pragma once
 #include "retrolab/discovery.hpp"
 #include "retrolab/audio_explorer.hpp"
+#include "retrolab/timeline.hpp"
 #include "retrolab/text_lab.hpp"
 #include "text_ocr.hpp"
 #include "retrolab/text_origin.hpp"
@@ -19,6 +20,15 @@ struct Panel {
     int pinned{-1}, pickX{}, pickY{};
     bool pickPending{}, playerOpen{true};
     bool ramOpen{}, manualScan{}, busy{};
+    bool timeOpen{},timeLiveMatches{true};
+    std::optional<uint64_t> timeRequest;
+    bool timeEditing{},timeInspect{};
+    uint32_t timeAddress{ewram_base};
+    uint8_t timeWidth{4};
+    std::string timeInput,timeWatchStatus;
+    std::optional<MemoryChange> timeWatch;
+    void draw_time(SDL_Renderer*,const Timeline&);
+    void click_time(int x,int y,const Timeline&);
     bool resourceOpen{};
     Video::PixelSource resourcePixel;
     int resourceX{},resourceY{};
@@ -93,7 +103,7 @@ struct Panel {
     bool editing{};
     bool key(SDL_Keycode key, const Cpu&, Bus&, Coverage&);
     void click(int x, int y, const Cpu&, const Coverage&, Bus&, bool extend = false);
-    void draw(SDL_Renderer*, SDL_Texture*, const Cpu&, const Bus&, const Coverage&, bool paused);
+    void draw(SDL_Renderer*, SDL_Texture*, const Cpu&, const Bus&, const Coverage&, const Timeline&, bool paused);
     // A ROM change clears transient selections, not panel preferences.
     void reset_for_rom(bool keep_breakpoint);
 

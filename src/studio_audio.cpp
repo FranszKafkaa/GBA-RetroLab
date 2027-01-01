@@ -33,7 +33,8 @@ void StudioAudio::fail(Bus& bus) {
     if (stream_)
         SDL_DestroyAudioStream(stream_);
     stream_ = nullptr;
-    active_ = playing_ = previewing_ = false;
+    active_ = playing_ = previewing_ = looping_ = false;
+    preview_frames_.clear();
     bus.set_pcm_capture(false);
 }
 void StudioAudio::reset(Bus& bus) {
@@ -42,7 +43,8 @@ void StudioAudio::reset(Bus& bus) {
     source_filter_.reset();
     filtered_.clear();
     cleaned_.clear();
-    active_ = playing_ = previewing_ = false;
+    active_ = playing_ = previewing_ = looping_ = false;
+    preview_frames_.clear();
     if (stream_ && (!SDL_PauseAudioStreamDevice(stream_) || !SDL_ClearAudioStream(stream_)))
         fail(bus);
 }
@@ -76,6 +78,11 @@ bool StudioAudio::preview(std::span<const PcmFrame> frames, bool loop) {
     std::vector<PcmFrame> output;
     output.reserve(frames.size());
     for(auto frame:frames) output.push_back(filter.process(frame));
+    if(loop && output.size()*sizeof(PcmFrame)<unsigned(prebuffer_bytes)) {
+        auto original=output;
+        while(output.size()*sizeof(PcmFrame)<unsigned(prebuffer_bytes))
+            output.insert(output.end(),original.begin(),original.end());
+    }
     if(!SDL_ClearAudioStream(stream_) ||
        !SDL_PutAudioStreamData(stream_,output.data(),int(output.size()*sizeof(PcmFrame))) ||
        !SDL_ResumeAudioStreamDevice(stream_)) {

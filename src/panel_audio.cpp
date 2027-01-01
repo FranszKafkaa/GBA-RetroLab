@@ -43,7 +43,7 @@ void Panel::draw_audio(SDL_Renderer* r,const Bus& bus) {
         label(r,557+132*n,549,flags&(1u<<n)?teal:muted,std::array{"1 SWEEP","2 PULSE","3 WAVE","4 NOISE"}[n]);
     }
     label(r,548,587,muted,"Mixed capture; individual ROM sample format not inferred.");
-    label(r,548,611,ink,"SPACE RUN/PAUSE    P PLAY    J LOOP    V WAV    C CLEAR");
+    label(r,548,611,ink,"SPACE RUN/PAUSE    P PLAY/STOP    J LOOP    V WAV    C CLEAR");
     label(r,548,639,amber,audioStatus.substr(0,66));
 }
 } // namespace retro

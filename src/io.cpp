@@ -173,7 +173,7 @@ void Bus::write_io(uint32_t offset, uint16_t value, uint16_t mask) {
     case 0x88: {
         auto old_period = pwm_period();
         sound_regs_[(0x88 - 0x60) / 2] = merge_bytes(sound_bias()) & 0xc3fe;
-        if (pcm_capture_ && pwm_period() != old_period)
+        if (pwm_period() != old_period)
             schedule_pwm();
         break;
     }

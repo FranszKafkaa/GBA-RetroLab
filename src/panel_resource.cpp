@@ -53,12 +53,14 @@ void Panel::click_resource(int x,int y,const Bus& bus,const Coverage& cov) {
         if(a>=rom_base && a-rom_base<cov.size()) {
             cell=(a-rom_base)/cov.stride();selection=page=0;
             auto matches=cov.matches(cell);
+            selection=unsigned(matches.size());
             for(unsigned i=0;i<matches.size();++i) {
                 const auto& row=cov.row(matches[i]);
                 if(a-rom_base>=row.start&&a-rom_base<row.end){selection=i;break;}
             }
             ramOpen=false;resourceOpen=false;reset_preview();source=Source::rom;
             if(selection<matches.size())page=(a-rom_base-std::max(cell*cov.stride(),cov.row(matches[selection]).start))/64;
+            else page=(a-rom_base-cell*cov.stride())/64;
         }
     }
 }

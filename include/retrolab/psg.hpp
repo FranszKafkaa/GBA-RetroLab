@@ -12,6 +12,7 @@ class Psg {
     uint16_t read(unsigned offset,uint64_t cycle) const;
     unsigned active_mask(uint64_t cycle) const;
     bool audible(uint64_t cycle) const;
+    uint64_t state_hash() const;
     std::array<int,2> mix(uint64_t cycle,unsigned ratio); // left, right, signed DAC units
   private:
     struct Channel {

@@ -23,6 +23,7 @@ class StudioAudio {
     StudioAudio& operator=(const StudioAudio&) = delete;
     bool available() const { return stream_ != nullptr; }
     bool active() const { return active_; }
+    bool previewing() const {return previewing_;}
     bool buffering() const { return active_ && !playing_; }
     unsigned underruns() const { return underruns_; }
     const char* filter_name() const {

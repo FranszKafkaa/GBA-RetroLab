@@ -3,9 +3,7 @@
 #include <optional>
 
 namespace retro {
-namespace {
-constexpr unsigned memory_size=0x40000+0x8000+0x18000+2048;
-uint32_t canonical(uint32_t address) {
+uint32_t canonical_resource_address(uint32_t address) {
     switch(address>>24) {
         case 2:return ewram_base+(address&0x3ffff);
         case 3:return iwram_base+(address&0x7fff);
@@ -15,8 +13,10 @@ uint32_t canonical(uint32_t address) {
         default:return address>=rom_base&&address<0x0e000000?rom_base+(address&0x1ffffff):address;
     }
 }
+namespace {
+constexpr unsigned memory_size=0x40000+0x8000+0x18000+2048;
 std::optional<unsigned> index(uint32_t address) {
-    auto a=canonical(address);
+    auto a=canonical_resource_address(address);
     switch(a>>24) {
         case 2:return a-ewram_base;
         case 3:return 0x40000+a-iwram_base;
@@ -40,7 +40,7 @@ void Provenance::invalidate(uint32_t address,unsigned width,uint64_t cycle) {
     }
 }
 ResourcePath Provenance::source_path(uint32_t address) const {
-    address=canonical(address);
+    address=canonical_resource_address(address);
     if(address>=rom_base && address<0x0e000000 && address-rom_base>=rom_size_) return {};
     auto path=at(address);
     if(!path.count) {path={};path.count=1;path.addresses[0]=address;}
@@ -55,7 +55,7 @@ void Provenance::append(ResourcePath path,uint32_t destination,ResourceTransferK
         --path.count;path.truncated=true;
     }
     path.kinds[path.count-1]=kind;
-    path.addresses[path.count++]=canonical(destination);
+    path.addresses[path.count++]=canonical_resource_address(destination);
     path.cycle=cycle;path.pc=pc;
     paths_[*dest]=path;
 }
@@ -64,7 +64,7 @@ void Provenance::transfer(const ResourceTransfer& e) {
        (e.width==1 && e.destination>=palette_base && e.destination<rom_base)) return;
     std::array<ResourcePath,4> previous{};
     for(unsigned i=0;i<e.width;++i) {
-        auto src=canonical(e.source+(e.kind==ResourceTransferKind::lz77?0:i));
+        auto src=canonical_resource_address(e.source+(e.kind==ResourceTransferKind::lz77?0:i));
         if(e.kind==ResourceTransferKind::lz77) {
             if(src>=rom_base && src<0x0e000000 && src-rom_base>=rom_size_) continue;
             previous[i].count=1;previous[i].addresses[0]=src;
