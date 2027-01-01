@@ -114,6 +114,7 @@ bool Cpu::bios(unsigned service) {
             }
             bus_.service_dma(registers[15], state.instructions);
         }
+        bus_.note_decompression({registers[0],registers[1],length,registers[15],bus_.cycles()});
         return true;
     }
     // CpuFastSet handles eight words at a time; DMA may run after each burst.

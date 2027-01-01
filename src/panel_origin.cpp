@@ -11,6 +11,24 @@ std::string folded(std::string_view s) {
     for(unsigned char ch:s)out+=char(std::toupper(ch));
     return out;
 }
+std::pair<std::string,std::string> neighbors(const std::vector<RecognizedWord>& words,const RecognizedWord& selected){
+    std::pair<std::string,std::string> result;
+    int left_gap=25,right_gap=25;
+    const auto box=selected.bounds;
+    for(const auto& w:words) {
+        if(w.confidence<0.4f)continue;
+        auto b=w.bounds;
+        int overlap=std::min(box.bottom,b.bottom)-std::max(box.top,b.top);
+        if(overlap*2<std::min(box.bottom-box.top,b.bottom-b.top))continue;
+        if(b.right<=box.left+1 && box.left-b.right<left_gap && b.left<box.left) {
+            left_gap=box.left-b.right;result.first=w.text;
+        }
+        if(b.left>=box.right-1 && b.left-box.right<right_gap && b.right>box.right) {
+            right_gap=b.left-box.right;result.second=w.text;
+        }
+    }
+    return result;
+}
 bool confirms(const RecognizedWord& word,std::string_view expected,TextBounds bounds) {
     const auto b=word.bounds;
     return word.confidence>=0.4f&&folded(word.text)==folded(expected)&&
@@ -48,6 +66,7 @@ void Panel::reset_text_origin() {
     sourcePreview.reset();
     sourceCandidates.clear();
     sourceConfirmed.reset();
+    sourceRaster.reset();
     sourceReader=0;
     sourceVerifyRequested=sourceApplyRequested=sourceUndoRequested=false;
     textSourceMode=true;
@@ -55,12 +74,32 @@ void Panel::reset_text_origin() {
 void Panel::refresh_source_candidates(const Bus& bus) {
     sourceCandidates.clear();
     sourceConfirmed.reset();
+    sourceRaster.reset();
     sourceReader=0;
     if(!textSourceMode||!textDetected)return;
-    sourceCandidates=find_text_sources(bus,textDetected->text);
-    textLab.status=sourceCandidates.empty()?
-        "Original string not found. Encoded/compressed text may require further tracing.":
-        "Exact byte candidates found; Enter tests the original string in replay.";
+    auto [previous,next]=neighbors(textWords,*textDetected);
+    sourceCandidates=find_text_sources(bus,textDetected->text,previous,next);
+    if(sourceCandidates.empty()) {
+        // Require the whole OCR line, rather than matching one generic word.
+        auto line=textDetected->bounds;
+        unsigned line_words=1;
+        const auto selected=textDetected->bounds;
+        for(auto& w:textWords) {
+            auto b=w.bounds;
+            int overlap=std::min(selected.bottom,b.bottom)-std::max(selected.top,b.top);
+            if(w.confidence<0.4f||overlap*2<std::min(selected.bottom-selected.top,b.bottom-b.top))continue;
+            if(b.left==selected.left&&b.right==selected.right)continue;
+            ++line_words;
+            line.left=std::min(line.left,b.left);line.top=std::min(line.top,b.top);
+            line.right=std::max(line.right,b.right);line.bottom=std::max(line.bottom,b.bottom);
+        }
+        if(line_words>=3) {
+            sourceRaster=find_pre_rendered_text(bus,sourceDecompressions,line);
+        }
+        textLab.status=sourceRaster?"Matching pre-rendered text graphic; no original string located.":
+            "No word with matching context. Text may be encoded or pre-rendered.";
+    } else textLab.status="Complete-word candidates found; Enter verifies original string via replay." ;
+
 }
 void Panel::start_source_preview(const TextHistory& history,const Bus& bus,const CpuState& cpu) {
     sourceVerifyRequested=false;

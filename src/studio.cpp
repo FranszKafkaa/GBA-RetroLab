@@ -390,7 +390,7 @@ void studio(std::string path, const char* vectors, bool smoke, bool inspect, boo
                 machine->originUndo.reset();
                 panel.sourceUndoAvailable=false;
                 if(panel.textOpen){
-                    panel.sourceCandidates.clear();panel.sourceConfirmed.reset();panel.sourceReader=0;
+                    panel.sourceCandidates.clear();panel.sourceConfirmed.reset();panel.sourceRaster.reset();panel.sourceReader=0;
                     panel.textDetected.reset();panel.textPickPending=false;panel.textApplied=false;
                     panel.textLab.focus={};panel.textLab.cells.clear();panel.textLab.word_bounds.reset();
                 }
@@ -445,7 +445,11 @@ void studio(std::string path, const char* vectors, bool smoke, bool inspect, boo
         // must never leave queued sound from a previous emulated state.
         audio.update(machine->bus, !paused && !muted && speed == 2);
         audio.submit(machine->bus);
-        if (panel.textOpen && !smoke && !inspect) panel.poll_text_ocr(machine->bus,paused);
+        if (panel.textOpen && !smoke && !inspect) {
+            auto events=machine->coverage.decompressions();
+            panel.sourceDecompressions.assign(events.begin(),events.end());
+            panel.poll_text_ocr(machine->bus,paused);
+        }
         bool refresh = paused && panel.visible && !panel.textOpen && panel.ramOpen && !panel.manualScan;
         machine->detector.update(machine->bus, machine->cpu.state,
                                  !inspect && !smoke && (!paused || refresh), refresh);

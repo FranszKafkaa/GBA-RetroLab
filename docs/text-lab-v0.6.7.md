@@ -127,3 +127,27 @@ a RAM antes do Apply permaneceu intacta. Um teste de painel independente
 também verificou o caminho usando captura de áudio ativa, sem emitir
 ou distribuir áudio. Testes sintéticos cobrem RAM, ROM UTF-16LE, clone
 isolado, ocorrência não lida, tamanho, histórico limitado e estado divergente.
+
+
+## Contexto e texto pré-renderizado 0.6.12
+
+A busca de strings descarta substrings dentro de outras palavras e prioriza
+os vizinhos reconhecidos pelo OCR (também em UTF-16LE). Para termos de até
+três caracteres, quando há vizinhos reconhecidos mas nenhum coincide,
+não exibe candidatos irrelevantes. Palavras independentes de quatro ou
+mais caracteres ainda podem ser verificadas como candidatos sem contexto.
+Replay e OCR continuam obrigatórios antes de Apply.
+
+O core registra eventos observados de descompressão BIOS LZ77. Quando não
+há um candidato de string, o Text Lab tenta comparar a máscara completa
+de uma linha OCR (ao menos três palavras) com pequenos recursos gráficos
+4bpp descomprimidos da ROM durante a execução. Só exibe uma origem raster
+se a correspondência de pixels for forte (94% ou mais), sem alterar
+os gráficos ou afirmar que nenhuma string existe em outra parte da ROM.
+
+Regressão local no Fire Emblem, frame 538: selecionar `and` não oferece
+`Brigand` nem a mensagem de diagnóstico de alocação. A legenda completa
+corresponde a 100% da máscara do bloco LZ77 em 0x085E9D4C, que o jogo
+descomprime para 0x02000018 (2048 bytes). O painel indica **Matching
+pre-rendered text graphic**, e o modo original não aplica alterações.
+A edição comprovada de START → STOPS continua funcionando.

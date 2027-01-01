@@ -14,6 +14,53 @@ std::vector<uint8_t> encoded(std::string_view text,TextEncoding encoding) {
     for(auto c:text){bytes.push_back(uint8_t(c));if(encoding==TextEncoding::utf16le)bytes.push_back(0);}
     return bytes;
 }
+bool word_character(unsigned char c) {
+    return std::isalnum(c)||c=='_';
+}
+std::string normalized_token(std::string_view text) {
+    std::string token;
+    for(unsigned char c:text)if(word_character(c))token+=char(std::tolower(c));
+    return token;
+}
+struct SourceContext {
+    std::string left,right;
+    bool word_boundary=true;
+};
+SourceContext surrounding(std::span<const uint8_t> region,size_t offset,size_t length,
+                          TextEncoding encoding,std::string_view word) {
+    SourceContext result;
+    const unsigned step=encoding==TextEncoding::ascii?1:2;
+    auto character=[&](size_t at)->char {
+        if(at+step>region.size()||(step==2&&region[at+1]!=0)||!printable(region[at]))return 0;
+        return char(region[at]);
+    };
+    for(size_t at=offset;at>=step&&result.left.size()<48;) {
+        at-=step;char c=character(at);if(!c)break;
+        result.left.insert(result.left.begin(),c);
+    }
+    for(size_t at=offset+length;at<region.size()&&result.right.size()<48;at+=step) {
+        char c=character(at);if(!c)break;result.right+=c;
+    }
+    if(!result.left.empty()&&word_character(word.front())&&word_character(result.left.back()))
+        result.word_boundary=false;
+    if(!result.right.empty()&&word_character(word.back())&&word_character(result.right.front()))
+        result.word_boundary=false;
+    return result;
+}
+std::string adjacent_token(std::string_view context,bool left) {
+    if(left) {
+        size_t end=context.size();
+        while(end&&!word_character(context[end-1]))--end;
+        size_t begin=end;
+        while(begin&&word_character(context[begin-1]))--begin;
+        return normalized_token(context.substr(begin,end-begin));
+    }
+    size_t begin=0;
+    while(begin<context.size()&&!word_character(context[begin]))++begin;
+    size_t end=begin;
+    while(end<context.size()&&word_character(context[end]))++end;
+    return normalized_token(context.substr(begin,end-begin));
+}
 unsigned canonical(uint32_t a) {
     if(a>=rom_base&&a<0x0e000000)return rom_base+(a&0x1ffffff);
     if((a>>24)==2)return ewram_base+(a&0x3ffff);
@@ -87,9 +134,11 @@ bool baseline_matches(const Bus& a,const CpuState& ac,const Bus& b,const CpuStat
 }
 } // namespace
 
-std::vector<TextCandidate> find_text_sources(const Bus& bus,std::string_view word) {
-    std::vector<TextCandidate> out;
+std::vector<TextCandidate> find_text_sources(const Bus& bus,std::string_view word,std::string_view previous,std::string_view next) {
+    std::vector<TextCandidate> out,fallback;
     if(word.size()<2)return out;
+    const auto before=normalized_token(previous),after=normalized_token(next);
+    const bool has_neighbors=!before.empty()||!after.empty();
     for(auto base:{ewram_base,iwram_base,rom_base}) {
         auto region=bus.text_region(base);
         unsigned count=0;
@@ -97,24 +146,32 @@ std::vector<TextCandidate> find_text_sources(const Bus& bus,std::string_view wor
             auto needle=encoded(word,encoding);
             if(needle.empty()||region.size()<needle.size())continue;
             auto it=region.begin()+(base==rom_base?std::min<size_t>(0xc0,region.size()):0);
-            unsigned encoding_matches=0;
+            unsigned encoding_matches=0,fallback_matches=0;
             while((it=std::search(it,region.end(),needle.begin(),needle.end()))!=region.end()) {
                 const auto offset=unsigned(it-region.begin());
-                std::string context(word);
-                if(encoding==TextEncoding::ascii) {
-                    auto left=offset,right=offset+unsigned(needle.size());
-                    while(left&&offset-left<24&&printable(region[left-1]))--left;
-                    while(right<region.size()&&right-offset-needle.size()<24&&printable(region[right]))++right;
-                    context.assign(reinterpret_cast<const char*>(region.data()+left),right-left);
-                }
-                out.push_back({base+offset,encoding,std::move(context)});
+                auto context=surrounding(region,offset,needle.size(),encoding,word);
                 ++it;
-                if(++encoding_matches>=4||++count>=8||out.size()>=max_candidates)break;
+                if(!context.word_boundary)continue;
+                const bool context_match=(!before.empty()&&adjacent_token(context.left,true)==before)||
+                    (!after.empty()&&adjacent_token(context.right,false)==after);
+                TextCandidate candidate{base+offset,encoding,context.left+std::string(word)+context.right,context_match};
+                // Common short tokens without matching neighbors are noisy.
+                // Longer isolated labels (e.g. a player name) may genuinely
+                // be stored separately; retain only as a lower-priority fallback.
+                if(has_neighbors&&!context_match) {
+                    if(word.size()>=4&&fallback_matches<4&&fallback.size()<max_candidates) {
+                        ++fallback_matches;fallback.push_back(std::move(candidate));
+                    }
+                    continue;
+                }
+                out.push_back(std::move(candidate));
+                ++encoding_matches;++count;
+                if(encoding_matches>=4||count>=8||out.size()>=max_candidates)break;
             }
             if(out.size()>=max_candidates)return out;
         }
     }
-    return out;
+    return out.empty()?std::move(fallback):std::move(out);
 }
 
 void TextHistory::remember(const Bus& bus,const CpuState& cpu,uint16_t keys) {

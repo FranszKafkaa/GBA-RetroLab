@@ -58,5 +58,35 @@ int main(){
  CHECK(bounded.inputs().size()<=TextHistory::window);
  CHECK(bounded.checkpoints().size()<=TextHistory::window/TextHistory::interval+1);
  bounded.clear();CHECK(bounded.inputs().empty()&&bounded.checkpoints().empty());
+ // Short words need boundaries and context, not incidental substrings.
+ std::vector<uint8_t> contextual(0x180);
+ const std::string data="Brigand|Heap and stack collision|dragons and men|Mark";
+ std::copy(data.begin(),data.end(),contextual.begin()+0xc0);
+ Bus words(contextual);
+ auto exact=find_text_sources(words,"and");
+ CHECK(exact.size()==2);
+ auto aligned=find_text_sources(words,"and","dragons","men");
+ CHECK(aligned.size()==1&&aligned[0].context.find("dragons and men")!=std::string::npos);
+ CHECK(find_text_sources(words,"and","ORIGINAL","misfit").empty());
+ auto isolated=find_text_sources(words,"Mark","name",{});
+ CHECK(isolated.size()==1&&!isolated[0].context_match);
+ CHECK(aligned[0].context_match);
+ // A pre-rendered caption is an observed decompressed raster, not a
+ // source string. Match a synthetic two-row tile strip to the real frame.
+ std::vector<uint8_t> raster_rom(0xc0);
+ raster_rom.insert(raster_rom.end(),{0x10,0,2,0});
+ std::vector<uint8_t> tiles(512);
+ auto mark=[](int x,int y){return y>=2&&y<14&&x>2&&x<61&&((x/5+y/3)%3==0||y==7);};
+ for(int y=0;y<16;++y)for(int x=0;x<64;++x)if(mark(x,y))
+   tiles[((y/8)*8+x/8)*32+(y%8)*4+(x%8)/2]|=uint8_t(1<<(4*(x&1)));
+ for(unsigned i=0;i<tiles.size();i+=8){raster_rom.push_back(0);raster_rom.insert(raster_rom.end(),tiles.begin()+i,tiles.begin()+i+8);}
+ Bus raster(raster_rom);
+ raster.write(io_base+0x20,2,256,0,0);raster.write(io_base+0x26,2,256,0,0);raster.write(io_base,2,0x403,0,0);
+ for(int y=0;y<16;++y)for(int x=0;x<64;++x)if(mark(x,y))raster.write(vram_base+2*((y+60)*240+x+80),2,0x7fff,0,0);
+ raster.advance(280896-raster.cycles()%280896);raster.advance(197120);
+ const DecompressionEvent event{rom_base+0xc0,ewram_base,512,rom_base,0};
+ auto evidence=find_pre_rendered_text(raster,std::span(&event,1),{80,60,144,76});
+ CHECK(evidence&&evidence->source==rom_base+0xc0&&evidence->match_percent==100);
+ CHECK(!find_pre_rendered_text(raster,std::span(&event,1),{10,10,74,26}));
  std::cout<<"Text source replay tests passed\n";
 }

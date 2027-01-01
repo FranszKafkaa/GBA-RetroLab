@@ -19,6 +19,8 @@ class Coverage final : public TraceSink {
     };
     explicit Coverage(unsigned size);
     void on_access(const AccessEvent&) override;
+    void on_decompression(const DecompressionEvent&) override;
+    std::span<const DecompressionEvent> decompressions() const {return decompressions_;}
     struct WriteEvidence {
         uint32_t pc{}, source{};
         uint64_t cycle{};
@@ -57,6 +59,7 @@ class Coverage final : public TraceSink {
     bool truncated_{};
     AccessEvent pending_{}, last_dma_read_{};
     std::vector<WriteEvidence> video_writes_;
+    std::vector<DecompressionEvent> decompressions_;
     std::vector<Association> rows_;
     using Key = std::tuple<unsigned, unsigned, unsigned, unsigned, int, unsigned>;
     std::map<Key, unsigned> index_;

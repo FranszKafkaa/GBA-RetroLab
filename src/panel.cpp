@@ -175,7 +175,10 @@ bool Panel::key(SDL_Keycode key, const Cpu& cpu, Bus& bus, Coverage& coverage) {
     return true;
 }
 void Panel::click(int x, int y, const Cpu& cpu, const Coverage& coverage, Bus& bus, bool extend) {
-    if (textOpen) { click_text(x,y,bus,extend); return; }
+    if (textOpen) {
+        sourceDecompressions.assign(coverage.decompressions().begin(),coverage.decompressions().end());
+        click_text(x,y,bus,extend); return;
+    }
     if (x >= 24 && x < 504 + extra && y >= 48 && y < 368) {
         pickX = (x - 24) / 2 - extra / 4;
         pickY = (y - 48) / 2;

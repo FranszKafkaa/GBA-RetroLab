@@ -83,6 +83,12 @@ void irq_bridge() {
 void lz77_services() {
     // Original fixture: two literals, then an overlapping back-reference.
     Bus b({0x11, 0xdf, 0x12, 0xdf, 0x10, 8, 0, 0, 0x20, 'A', 'B', 0x30, 1});
+    struct LzTrace:TraceSink {
+        std::vector<DecompressionEvent> events;
+        void on_access(const AccessEvent&) override {}
+        void on_decompression(const DecompressionEvent& e) override {events.push_back(e);}
+    } trace;
+    b.set_trace(&trace);
     Cpu c(b);
     c.set_cpsr(0x3f);
     for (auto destination : {ewram_base, vram_base + 0x14000}) {
@@ -92,7 +98,9 @@ void lz77_services() {
         CHECK(b.peek(destination, 4) == 0x42414241);
         CHECK(b.peek(destination + 4, 4) == 0x42414241);
         CHECK(b.peek(destination + 8, 2) == 0);
+        CHECK(trace.events.back().source==rom_base+4&&trace.events.back().destination==destination&&trace.events.back().length==8);
     }
+    CHECK(trace.events.size()==2);
 }
 void interrupt_wait() {
     Bus b({5, 0xdf, 42, 0x24}); // VBlankIntrWait; MOVS r4,#42

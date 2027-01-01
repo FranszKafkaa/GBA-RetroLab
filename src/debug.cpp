@@ -29,6 +29,15 @@ Coverage::WriteEvidence Coverage::video_write(uint32_t address) const {
     auto i = video_halfword(address);
     return i == no_video ? WriteEvidence{} : video_writes_[i];
 }
+void Coverage::on_decompression(const DecompressionEvent& event) {
+    if(event.source<rom_base||event.source>=0x0e000000||!event.length)return;
+    auto existing=std::find_if(decompressions_.begin(),decompressions_.end(),[&](const auto& e){
+        return e.source==event.source&&e.destination==event.destination;
+    });
+    if(existing!=decompressions_.end())decompressions_.erase(existing);
+    if(decompressions_.size()>=128)decompressions_.erase(decompressions_.begin());
+    decompressions_.push_back(event);
+}
 void Coverage::on_access(const AccessEvent& event) {
     const auto dma = last_dma_read_;
     last_dma_read_ = {};

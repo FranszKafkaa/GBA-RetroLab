@@ -31,6 +31,8 @@ struct Panel {
     CpuState sourceExpectedCpu{};
     std::vector<TextCandidate> sourceCandidates;
     std::optional<TextCandidate> sourceConfirmed;
+    std::optional<RasterTextEvidence> sourceRaster;
+    std::vector<DecompressionEvent> sourceDecompressions;
     uint32_t sourceReader{};
     std::future<TextReplayResult> sourceJob;
     std::shared_ptr<std::atomic_bool> sourceCancel;

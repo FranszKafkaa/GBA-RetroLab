@@ -27,14 +27,15 @@ Core must not depend on a GUI, compiler backend or netplay. Trace sinks observe 
 | [0.6.8 (alpha)](hardware-v0.3.md#compatibilidade-068) | Cartridge SRAM and BIOS IRQ wait/LZ77 | Synthetic SRAM, IRQ, LZ77 tests and local RPG boot/menu replay |
 | [0.6.9 (alpha)](text-lab-v0.6.7.md#modo-palavra-069) | Recognized word selection and simplified Text Lab | macOS OCR, generic multi-row/multi-OBJ isolated edit, exact undo; manual fallback |
 | [0.6.10 (alpha)](text-lab-v0.6.7.md#correção-0610) | Word contrast and invisible preview guard | Dense text foreground regression and actual local boot-screen text preview |
-| [0.6.11 (current alpha)](text-lab-v0.6.7.md#text-origin-0611) | Original strings via causal replay | ASCII/UTF-16LE candidates, recent checkpoint replay, observed read and OCR verification before apply |
-| [0.6.12–0.6.x (next)](audio-v0.6.md) | Audio Explorer, PSG, WAV export | Inspect sample metadata, waveform and playback; four PSG channels tested |
+| [0.6.11 (alpha)](text-lab-v0.6.7.md#text-origin-0611) | Original strings via causal replay | ASCII/UTF-16LE candidates, recent checkpoint replay, observed read and OCR verification before apply |
+| [0.6.12 (current alpha)](text-lab-v0.6.7.md#contexto-e-texto-pré-renderizado-0612) | Context-aware word matches and observed LZ77 raster origin | Whole-word boundaries, contextual ranking, exact local opening-caption raster match |
+| [0.6.13–0.6.x (next)](audio-v0.6.md) | Audio Explorer, PSG, WAV export | Inspect sample metadata, waveform and playback; four PSG channels tested |
 | 0.7 | Provenance | Direct DMA/copy and known decompression tracking, clickable ROM -> RAM -> VRAM -> pixel chain |
 | 0.8 | Time travel | Restore and replay produce matching full-state hashes |
 | 0.9 | RetroMod: mod creation and testing | Edit graphics and game data, preview changes in Studio, apply and revert a patch on a user-supplied ROM, and export IPS/BPS without distributing the original ROM |
 | Later | Recompiler, netplay | Differential function tests; reproducible synchronized sessions |
 
-## Current baseline (0.6.11-alpha, 2027-01-01)
+## Current baseline (0.6.12-alpha, 2027-01-01)
 
 - **Core:** original C++23 ARM/THUMB interpreter, bus, MMIO, timers, DMA, IRQ and approximate BIOS routines; SDL3 is optional.
 - **Studio:** PPU modes 0–5, sprite/tile/palette inspection, ROM coverage and DMA associations, disassembly, single execution breakpoint, instruction/frame stepping, native 3:2, 16:10 and 16:9 viewports and PNG capture.
@@ -42,7 +43,7 @@ Core must not depend on a GUI, compiler backend or netplay. Trace sinks observe 
 - **Maintainability:** CPU decoding, hardware/MMIO, rendering, debugger, discovery experiments/session and Studio panels are separated; see [code reading guide](leitura-do-codigo.md).
 - **Direct Sound:** timestamped signed PCM events for FIFO A/B, timer 0/1 and cascades; queue occupancy, underflow and DMA requests exposed. Optional bounded observation, variable native PWM clock controlled by SOUNDBIAS, deterministic resampled stereo PCM at 32768 Hz, playback-only reconstruction filter (default) and optional adaptive anti-imaging filter and SDL3 playback; PSG and WAV export remain pending.
 - **Validation:** macOS Studio passed 15/15 CTest tests, including SDL dummy audio submission. Local Fire Emblem reached the new-game and personal-information screens. The optional Mario replay is a separate local test with results matching 0.5.3. GitHub Actions runs the headless suite on pushes and PRs to main.
-- **Text Lab:** T opens local macOS word recognition, isolated whole-word editing across tiles and sprites, per-pixel source capture, VRAM/OAM address inspection, direct DMA and CPU write evidence, isolated bitmap-font patch preview and undo. Exact ASCII/UTF-16LE source strings can be replay-verified and replaced in-session in the original game font. General compressed/custom encoding decoding and ROM mod export remain future work.
+- **Text Lab:** T opens local macOS word recognition, isolated whole-word editing across tiles and sprites, per-pixel source capture, VRAM/OAM address inspection, direct DMA and CPU write evidence, isolated bitmap-font patch preview and undo. Exact ASCII/UTF-16LE source strings can be replay-verified and replaced in-session in the original game font. Recent BIOS LZ77 resources can be matched against the complete visual line; matching raster assets are reported separately, without claiming an editable string. General compressed/custom encoding decoding and ROM mod export remain future work.
 - **Save:** in-session SRAM and EEPROM transfer and open-bus game-save regression pass for Save & Continue and Save & Quit. Persistent save files are not yet implemented.
 - **Outstanding:** broader real-game validation across genres, causal verification of other player attributes, full hardware timing and compatibility, persistent save support, PSG accuracy and audio resource inspection, complete provenance, temporal replay, mod editing/export, recompilation and netplay.
 

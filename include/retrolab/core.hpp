@@ -24,13 +24,19 @@ struct AccessEvent {
     uint64_t cycle{};
     int dma_channel{-1};
 };
+struct DecompressionEvent {
+    uint32_t source{}, destination{}, length{}, pc{};
+    uint64_t cycle{};
+};
 struct TraceSink {
     virtual ~TraceSink() = default;
     virtual void on_access(const AccessEvent&) = 0;
+    virtual void on_decompression(const DecompressionEvent&) {}
 };
 class Bus {
 
   public:
+    void note_decompression(const DecompressionEvent& event) {if(trace_)trace_->on_decompression(event);}
     void set_trace(TraceSink* trace) {
         trace_ = trace;
     }

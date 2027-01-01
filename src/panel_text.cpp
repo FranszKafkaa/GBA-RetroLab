@@ -52,7 +52,7 @@ void Panel::poll_text_ocr(const Bus& bus,bool paused) {
 
 void Panel::select_text_at(const Bus& bus,int x,int y) {
     textDetected.reset();
-    sourceCandidates.clear(); sourceConfirmed.reset(); sourceReader=0;
+    sourceCandidates.clear(); sourceConfirmed.reset(); sourceRaster.reset(); sourceReader=0;
     textPickX=x; textPickY=y;
     textApplied=false;
     auto frame=bus.video().frames();
@@ -230,7 +230,7 @@ bool Panel::text_key(SDL_Keycode key, Bus& bus) {
                 textLab.status="Click a recognized word first.";return true;
             }
             if(sourceCandidates.empty()) {
-                textLab.status="No exact original string found. No graphics will be changed.";return true;
+                textLab.status=sourceRaster?"Pre-rendered caption; there is no verified editable string.":"No original string found. No graphics will be changed.";return true;
             }
             textInput.clear(); textEditing=true; textValueEdit=textSharedEdit=false;
             textLab.status="Type the same number of characters; Enter verifies via replay.";
@@ -314,7 +314,10 @@ void Panel::draw_text(SDL_Renderer* r, const Bus& bus, const Coverage& cov) {
         box(r,x,232,width,36,c);
         message(x+10,246,ink,text);
     };
-    button(550,170,sourceJob.valid()?"VERIFYING...":textEditing?(textSourceMode?"VERIFY / ENTER":"PREVIEW / ENTER"):(!textLab.pending.empty()||sourcePreview)?"APPLY / ENTER":"EDIT / ENTER",active);
+    const bool no_source=textSourceMode&&detected&&sourceCandidates.empty()&&!source_pending();
+    button(550,170,no_source?(sourceRaster?"RASTER ONLY":"NO STRING FOUND"):
+        sourceJob.valid()?"VERIFYING...":textEditing?(textSourceMode?"VERIFY / ENTER":"PREVIEW / ENTER"):
+        (!textLab.pending.empty()||sourcePreview)?"APPLY / ENTER":"EDIT / ENTER",no_source?empty:active);
     button(725,170,"UNDO / U",empty);
     button(900,180,"CANCEL / ESC",empty);
     box(r,550,288,260,30,active);
@@ -330,13 +333,20 @@ void Panel::draw_text(SDL_Renderer* r, const Bus& bus, const Coverage& cov) {
             message(550,395,muted,"RENDERER READ PC "+addr(sourceReader));
             message(550,420,ink,c.context);
             if(sourcePreview) message(550,450,amber,"Preview is a cloned game state. Enter applies.");
+        } else if(detected && sourceRaster) {
+            message(550,342,amber,"MATCHING PRE-RENDERED TEXT GRAPHIC");
+            message(550,365,teal,"ROM "+addr(sourceRaster->source)+"  LZ77");
+            message(550,389,ink,"DECOMPRESSED TO "+addr(sourceRaster->destination)+" / "+num(sourceRaster->length)+" BYTES");
+            message(550,414,ink,"LINE RASTER MATCH: "+num(sourceRaster->match_percent)+"%");
+            message(550,443,muted,"This caption is stored as graphics, not a verified string.");
+            message(550,467,muted,"Original-string Apply is unavailable.");
         } else if(detected) {
             message(550,342,sourceCandidates.empty()?amber:teal,
-                sourceCandidates.empty()?"ORIGINAL STRING NOT LOCATED":num(sourceCandidates.size())+" EXACT BYTE CANDIDATE(S) / NOT VERIFIED");
+                sourceCandidates.empty()?"ORIGINAL STRING NOT LOCATED":num(sourceCandidates.size())+" WORD CANDIDATE(S) / NOT VERIFIED");
             for(unsigned i=0;i<std::min<size_t>(sourceCandidates.size(),textDetails?5:2);++i) {
                 const auto& c=sourceCandidates[i];
                 int y=367+int(i)*35;
-                message(550,y,ink,addr(c.address)+(c.address>=rom_base?" ROM ":" RAM ")+(c.encoding==TextEncoding::ascii?"ASCII":"UTF-16LE"));
+                message(550,y,ink,addr(c.address)+(c.address>=rom_base?" ROM ":" RAM ")+(c.encoding==TextEncoding::ascii?"ASCII":"UTF-16LE")+(c.context_match?"  CONTEXT":"  WORD ONLY"));
                 message(550,y+16,muted,c.context);
             }
         } else {
